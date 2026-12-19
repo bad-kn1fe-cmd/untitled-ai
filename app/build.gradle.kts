@@ -44,13 +44,10 @@ android {
       storeFile = keyFile
       storePassword = System.getenv("STORE_PASSWORD")
         ?: localProps.getProperty("RELEASE_STORE_PASSWORD")
-        ?: "enottip15"
       keyAlias = System.getenv("KEY_ALIAS")
         ?: localProps.getProperty("RELEASE_KEY_ALIAS")
-        ?: "key0"
       keyPassword = System.getenv("KEY_PASSWORD")
         ?: localProps.getProperty("RELEASE_KEY_PASSWORD")
-        ?: "enottip15"
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
@@ -66,7 +63,12 @@ android {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       val relConfig = signingConfigs.getByName("release")
-      signingConfig = if (relConfig.storeFile?.exists() == true && !relConfig.storePassword.isNullOrBlank()) {
+      signingConfig = if (
+        relConfig.storeFile?.exists() == true &&
+        !relConfig.storePassword.isNullOrBlank() &&
+        !relConfig.keyAlias.isNullOrBlank() &&
+        !relConfig.keyPassword.isNullOrBlank()
+      ) {
         relConfig
       } else {
         signingConfigs.getByName("debugConfig")
