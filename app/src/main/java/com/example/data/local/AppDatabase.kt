@@ -22,10 +22,12 @@ import kotlinx.coroutines.launch
         AiProviderProfileEntity::class,
         UserPersonaEntity::class,
         StoryEntity::class,
-        ComicEntity::class,
-        LoreChunkEntity::class
+        LoreChunkEntity::class,
+        LorebookEntity::class,
+        LorebookEntryEntity::class,
+        LorebookLinkEntity::class
     ],
-    version = 21,
+    version = 24,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -37,8 +39,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun aiProviderDao(): AiProviderDao
     abstract fun userPersonaDao(): UserPersonaDao
     abstract fun storyDao(): StoryDao
-    abstract fun comicDao(): ComicDao
     abstract fun loreChunkDao(): LoreChunkDao
+    abstract fun lorebookDao(): LorebookDao
 
     companion object {
         @Volatile
@@ -143,6 +145,78 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE characters ADD COLUMN displayName TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `lorebooks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `description` TEXT NOT NULL DEFAULT '',
+                        `scanDepth` INTEGER NOT NULL DEFAULT 6,
+                        `tokenBudget` INTEGER NOT NULL DEFAULT 1500,
+                        `recursiveScanning` INTEGER NOT NULL DEFAULT 0,
+                        `caseSensitive` INTEGER NOT NULL DEFAULT 0,
+                        `matchWholeWords` INTEGER NOT NULL DEFAULT 0,
+                        `isGlobal` INTEGER NOT NULL DEFAULT 0,
+                        `isEnabled` INTEGER NOT NULL DEFAULT 1,
+                        `sourceFormat` TEXT NOT NULL DEFAULT 'native',
+                        `createdAt` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAt` INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `lorebook_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `lorebookId` INTEGER NOT NULL,
+                        `uid` INTEGER NOT NULL DEFAULT 0,
+                        `name` TEXT NOT NULL DEFAULT '',
+                        `keys` TEXT NOT NULL DEFAULT '',
+                        `secondaryKeys` TEXT NOT NULL DEFAULT '',
+                        `content` TEXT NOT NULL DEFAULT '',
+                        `isEnabled` INTEGER NOT NULL DEFAULT 1,
+                        `isConstant` INTEGER NOT NULL DEFAULT 0,
+                        `isSelective` INTEGER NOT NULL DEFAULT 0,
+                        `selectiveLogic` INTEGER NOT NULL DEFAULT 0,
+                        `insertionOrder` INTEGER NOT NULL DEFAULT 100,
+                        `position` TEXT NOT NULL DEFAULT 'before_char',
+                        `depth` INTEGER NOT NULL DEFAULT 4,
+                        `probability` INTEGER NOT NULL DEFAULT 100,
+                        `useRegex` INTEGER NOT NULL DEFAULT 0,
+                        `caseSensitive` INTEGER DEFAULT NULL,
+                        `matchWholeWords` INTEGER DEFAULT NULL,
+                        FOREIGN KEY(`lorebookId`) REFERENCES `lorebooks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_lorebook_entries_lorebookId` ON `lorebook_entries` (`lorebookId`)")
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `lorebook_links` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `lorebookId` INTEGER NOT NULL,
+                        `characterId` INTEGER DEFAULT NULL,
+                        `chatId` INTEGER DEFAULT NULL,
+                        FOREIGN KEY(`lorebookId`) REFERENCES `lorebooks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`characterId`) REFERENCES `characters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`chatId`) REFERENCES `chats`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_lorebook_links_lorebookId` ON `lorebook_links` (`lorebookId`)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_lorebook_links_characterId` ON `lorebook_links` (`characterId`)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_lorebook_links_chatId` ON `lorebook_links` (`chatId`)")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase = getInstance(context)
 
         fun getInstance(context: Context): AppDatabase {
@@ -153,7 +227,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "ai_roleplay.db"
                     )
-                    .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
+                    .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
                     .fallbackToDestructiveMigration()
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
@@ -180,15 +254,12 @@ abstract class AppDatabase : RoomDatabase() {
                                         }
                                     }
 
-                                    // Deduplicate characters with identical names
+                                    // Deduplicate only the built-in assistant character; allow user characters with identical display names
                                     val refreshedChars = database.characterDao().getAllCharactersList()
-                                    val groupedByName = refreshedChars.groupBy { it.name }
-                                    for ((_, group) in groupedByName) {
-                                        if (group.size > 1) {
-                                            // Keep the one with lowest id (original) and remove duplicates
-                                            group.drop(1).forEach { duplicate ->
-                                                database.characterDao().deleteCharacter(duplicate)
-                                            }
+                                    val assistantDuplicates = refreshedChars.filter { it.name == "Untitled Ассистент" }
+                                    if (assistantDuplicates.size > 1) {
+                                        assistantDuplicates.drop(1).forEach { duplicate ->
+                                            database.characterDao().deleteCharacter(duplicate)
                                         }
                                     }
                                     if (database.characterDao().getCharacterCount() == 0) {

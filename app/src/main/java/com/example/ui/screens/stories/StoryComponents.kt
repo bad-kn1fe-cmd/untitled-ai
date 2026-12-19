@@ -215,7 +215,7 @@ fun StoryCard(
                     memberCharacters.take(5).forEach { char ->
                         AvatarImage(
                             uri = char.avatarUri,
-                            contentDescription = char.name,
+                            contentDescription = char.uiName,
                             size = 28.dp
                         )
                     }
@@ -442,11 +442,11 @@ fun StoryEditDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        AvatarImage(uri = char.avatarUri, contentDescription = char.name, size = 36.dp)
+                                        AvatarImage(uri = char.avatarUri, contentDescription = char.uiName, size = 36.dp)
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
                                             Text(
-                                                text = char.name,
+                                                text = char.uiName,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.Bold
                                             )

@@ -47,6 +47,9 @@ import com.example.ui.components.AppLogo
 import com.example.ui.components.AvatarImage
 import com.example.ui.components.AdaptiveIconText
 import com.example.ui.components.AdaptiveUiIcon
+import com.example.ui.components.liquidGlassBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.example.ui.studio.studioElement
 import com.example.ui.screens.stories.StoryCard
 import com.example.ui.screens.stories.StoryEditDialog
@@ -209,7 +212,7 @@ fun CharacterListScreen(
     val searchedCharacters = remember(tabCharacters, searchQuery, selectedTag) {
         tabCharacters.filter { char ->
             val matchesQuery = searchQuery.isBlank() ||
-                    char.name.contains(searchQuery, ignoreCase = true) ||
+                    (char.uiName.contains(searchQuery, ignoreCase = true) || char.name.contains(searchQuery, ignoreCase = true)) ||
                     char.shortDescription.contains(searchQuery, ignoreCase = true) ||
                     char.personality.contains(searchQuery, ignoreCase = true)
 
@@ -262,6 +265,9 @@ fun CharacterListScreen(
             }
         }
     }
+
+    val isLiquidGlass = userSettings.liquidGlassEnabled
+    val listBackdrop = rememberLayerBackdrop()
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -451,20 +457,46 @@ fun CharacterListScreen(
             if (currentTab == 4) {
                 FloatingActionButton(
                     onClick = { showCreateStoryDialog = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
+                    containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.primary,
                     contentColor = Color.White,
+                    elevation = if (isLiquidGlass) FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp) else FloatingActionButtonDefaults.elevation(),
                     shape = fabShape,
-                    modifier = Modifier.studioElement("chats_fab_create")
+                    modifier = Modifier
+                        .studioElement("chats_fab_create")
+                        .then(
+                            if (isLiquidGlass) {
+                                Modifier.liquidGlassBackdrop(
+                                    userSettings = userSettings,
+                                    shape = fabShape,
+                                    backdrop = listBackdrop,
+                                    surfaceTintOverride = MaterialTheme.colorScheme.primary.copy(alpha = 0.52f),
+                                    enableShadow = true
+                                )
+                            } else Modifier
+                        )
                 ) {
                     Icon(Icons.Default.GroupAdd, contentDescription = "Создать групповой чат", modifier = Modifier.size(26.dp))
                 }
             } else {
                 FloatingActionButton(
                     onClick = onCreateCharacter,
-                    containerColor = MaterialTheme.colorScheme.primary,
+                    containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.primary,
                     contentColor = Color.White,
+                    elevation = if (isLiquidGlass) FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp) else FloatingActionButtonDefaults.elevation(),
                     shape = fabShape,
-                    modifier = Modifier.studioElement("chats_fab_create")
+                    modifier = Modifier
+                        .studioElement("chats_fab_create")
+                        .then(
+                            if (isLiquidGlass) {
+                                Modifier.liquidGlassBackdrop(
+                                    userSettings = userSettings,
+                                    shape = fabShape,
+                                    backdrop = listBackdrop,
+                                    surfaceTintOverride = MaterialTheme.colorScheme.primary.copy(alpha = 0.52f),
+                                    enableShadow = true
+                                )
+                            } else Modifier
+                        )
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "Создать бота", modifier = Modifier.size(28.dp))
                 }
@@ -477,6 +509,7 @@ fun CharacterListScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .then(if (isLiquidGlass) Modifier.layerBackdrop(listBackdrop) else Modifier)
         ) {
             // Missing Provider Key Banner
             if (!hasConfiguredProvider) {
@@ -850,21 +883,21 @@ fun CharacterListScreen(
                                 onToggleHide = { onToggleHideCharacter(character.id, !character.isHidden) },
                                 onEdit = { onEditCharacter(character.id) },
                                 onExportJson = {
-                                    val json = CharacterSerializer.exportToJson(character)
-                                    pendingExportCharacter = character
-                                    pendingExportJson = json
-                                    val safeName = com.example.util.BotExportHelper.sanitizeFileName(character.name)
-                                    try {
-                                        characterFileSaveLauncher.launch("$safeName.json")
-                                    } catch (_: Exception) {
-                                        val uri = com.example.util.BotExportHelper.saveJsonToDownloads(
-                                            context,
-                                            safeName,
-                                            json
-                                        )
-                                        coroutineScope.launch {
+                                    coroutineScope.launch {
+                                        val json = CharacterSerializer.exportToJsonAsync(character, context)
+                                        pendingExportCharacter = character
+                                        pendingExportJson = json
+                                        val safeName = com.example.util.BotExportHelper.sanitizeFileName(character.uiName)
+                                        try {
+                                            characterFileSaveLauncher.launch("$safeName.json")
+                                        } catch (_: Exception) {
+                                            val uri = com.example.util.BotExportHelper.saveJsonToDownloads(
+                                                context,
+                                                safeName,
+                                                json
+                                            )
                                             if (uri != null) {
-                                                snackbarHostState.showSnackbar("Бот '${character.name}' сохранен в Загрузки/UntitledAI")
+                                                snackbarHostState.showSnackbar("Бот '${character.uiName}' сохранен в Загрузки/UntitledAI")
                                             } else {
                                                 clipboardManager.setText(AnnotatedString(json))
                                                 snackbarHostState.showSnackbar("Не удалось открыть проводник, JSON скопирован в буфер")
@@ -1324,7 +1357,7 @@ fun CharacterCard(
                 if (character.bannerUri.isNotBlank()) {
                     AppAsyncImage(
                         model = character.bannerUri,
-                        contentDescription = "Баннер ${character.name}",
+                        contentDescription = "Баннер ${character.uiName}",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1340,7 +1373,7 @@ fun CharacterCard(
                 } else if (character.avatarUri.isNotBlank()) {
                     AppAsyncImage(
                         model = character.avatarUri,
-                        contentDescription = "Фон ${character.name}",
+                        contentDescription = "Фон ${character.uiName}",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1409,7 +1442,7 @@ fun CharacterCard(
             ) {
                 AvatarImage(
                     uri = character.avatarUri,
-                    contentDescription = character.name,
+                    contentDescription = character.uiName,
                     size = 56.dp,
                     frameUri = character.avatarFrameUri
                 )
@@ -1422,7 +1455,7 @@ fun CharacterCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = character.name,
+                            text = character.uiName,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -1810,11 +1843,11 @@ fun ChatSelectionDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        AvatarImage(uri = character.avatarUri, contentDescription = character.name, size = 42.dp, frameUri = character.avatarFrameUri)
+                        AvatarImage(uri = character.avatarUri, contentDescription = character.uiName, size = 42.dp, frameUri = character.avatarFrameUri)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = character.name,
+                                text = character.uiName,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,

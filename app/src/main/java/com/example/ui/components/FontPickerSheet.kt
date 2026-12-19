@@ -36,7 +36,9 @@ fun FontPickerDialog(
     onCustomFontImported: (path: String, name: String) -> Unit,
     onToggleGlassmorphism: (Boolean) -> Unit,
     onSelectWallpaperTone: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    liquidGlassEnabled: Boolean = false,
+    onToggleLiquidGlass: ((Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isEn = com.example.util.LocalAppLanguage.current.equals("en", ignoreCase = true)
@@ -262,7 +264,30 @@ fun FontPickerDialog(
                                 )
                             }
 
-                            if (glassmorphismEnabled) {
+                            if (onToggleLiquidGlass != null) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(if (isEn) "Liquid Glass Effect" else "Эффект Liquid Glass", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(
+                                            if (isEn) "Backdrop blur, lens refraction & edge glow" else "Размытие фона, линзовое преломление и блик граней",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    Switch(
+                                        checked = liquidGlassEnabled,
+                                        onCheckedChange = { onToggleLiquidGlass(it) }
+                                    )
+                                }
+                            }
+
+                            if (glassmorphismEnabled || liquidGlassEnabled) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(if (isEn) "Transparency tone for your wallpaper:" else "Тон прозрачности под ваши обои:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.height(6.dp))

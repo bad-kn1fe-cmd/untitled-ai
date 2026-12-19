@@ -41,11 +41,24 @@ data class LuaExecutionResult(
     val metadata: LuaPluginMetadata? = null
 )
 
+data class PluginExecutionLogEntry(
+    val timestampMs: Long,
+    val pluginId: String,
+    val action: String,
+    val durationMs: Long,
+    val success: Boolean,
+    val returnValue: String,
+    val error: String? = null
+)
+
 object ULuaEngine {
     private const val TAG = "ULuaEngine"
 
     private val _consoleLogs = MutableStateFlow<List<String>>(emptyList())
     val consoleLogs: StateFlow<List<String>> = _consoleLogs.asStateFlow()
+
+    private val _executionLogs = MutableStateFlow<List<PluginExecutionLogEntry>>(emptyList())
+    val executionLogs: StateFlow<List<PluginExecutionLogEntry>> = _executionLogs.asStateFlow()
 
     // Registered hooks per plugin: pluginId -> (eventName -> LuaFunction)
     private val pluginHooks = ConcurrentHashMap<String, ConcurrentHashMap<String, LuaFunction>>()
@@ -78,6 +91,33 @@ object ULuaEngine {
 
     fun clearLogs() {
         _consoleLogs.value = emptyList()
+    }
+
+    private fun recordExecutionLog(
+        pluginId: String,
+        action: String,
+        durationMs: Long,
+        success: Boolean,
+        returnValue: String,
+        error: String? = null
+    ) {
+        val entry = PluginExecutionLogEntry(
+            timestampMs = System.currentTimeMillis(),
+            pluginId = pluginId,
+            action = action,
+            durationMs = durationMs,
+            success = success,
+            returnValue = returnValue.take(200),
+            error = error?.take(300)
+        )
+        _executionLogs.value = (listOf(entry) + _executionLogs.value).take(200)
+        if (!success && !error.isNullOrBlank()) {
+            AppLogCollector.logError("Lua/$pluginId", "$action failed (${durationMs}ms): $error")
+        }
+    }
+
+    fun clearExecutionLogs() {
+        _executionLogs.value = emptyList()
     }
 
     fun clearPluginHooks(pluginId: String) {
@@ -1007,20 +1047,27 @@ object ULuaEngine {
             getRecentMessagesCallback = getRecentMessagesCallback
         )
 
+        val startNano = System.nanoTime()
         return try {
             val chunk = tempGlobals.load(script, pluginId)
             val result = chunk.call()
+            val durationMs = (System.nanoTime() - startNano) / 1_000_000L
             val meta = registeredMetadata[pluginId]
             val out = if (!result.isnil()) result.tojstring() else "Executed successfully."
-            appendLog("✅ Plugin [$pluginId] loaded & executing.")
+            appendLog("✅ Plugin [$pluginId] loaded & executing (${durationMs}ms).")
+            recordExecutionLog(pluginId, "execute", durationMs, true, out)
             LuaExecutionResult(success = true, output = out, metadata = meta)
         } catch (e: LuaError) {
+            val durationMs = (System.nanoTime() - startNano) / 1_000_000L
             val errMsg = "Lua Error in [$pluginId]: ${e.message}"
             appendLog("❌ $errMsg")
+            recordExecutionLog(pluginId, "execute", durationMs, false, "", errMsg)
             LuaExecutionResult(success = false, output = "", error = errMsg)
         } catch (e: Exception) {
+            val durationMs = (System.nanoTime() - startNano) / 1_000_000L
             val errMsg = "Exception in [$pluginId]: ${e.message}"
             appendLog("❌ $errMsg")
+            recordExecutionLog(pluginId, "execute", durationMs, false, "", errMsg)
             LuaExecutionResult(success = false, output = "", error = errMsg)
         }
     }
@@ -1032,13 +1079,16 @@ object ULuaEngine {
         var currentPrompt = prompt
         pluginHooks.forEach { (pluginId, hooks) ->
             val hookFunc = hooks["onBeforeSendPrompt"] ?: return@forEach
+            val startNano = System.nanoTime()
             try {
                 val ret = hookFunc.call(LuaValue.valueOf(currentPrompt))
-                if (ret.isstring()) {
-                    currentPrompt = ret.tojstring()
-                }
+                val durationMs = (System.nanoTime() - startNano) / 1_000_000L
+                val out = if (ret.isstring()) ret.tojstring().also { currentPrompt = it } else ret.tojstring()
+                recordExecutionLog(pluginId, "onBeforeSendPrompt", durationMs, true, out)
             } catch (e: Exception) {
+                val durationMs = (System.nanoTime() - startNano) / 1_000_000L
                 appendLog("⚠️ Error in [$pluginId] onBeforeSendPrompt hook: ${e.message}")
+                recordExecutionLog(pluginId, "onBeforeSendPrompt", durationMs, false, "", e.message)
             }
         }
         return currentPrompt
@@ -1051,13 +1101,16 @@ object ULuaEngine {
         var currentText = text
         pluginHooks.forEach { (pluginId, hooks) ->
             val hookFunc = hooks["onMessageReceived"] ?: return@forEach
+            val startNano = System.nanoTime()
             try {
                 val ret = hookFunc.call(LuaValue.valueOf(botName), LuaValue.valueOf(currentText))
-                if (ret.isstring()) {
-                    currentText = ret.tojstring()
-                }
+                val durationMs = (System.nanoTime() - startNano) / 1_000_000L
+                val out = if (ret.isstring()) ret.tojstring().also { currentText = it } else ret.tojstring()
+                recordExecutionLog(pluginId, "onMessageReceived", durationMs, true, out)
             } catch (e: Exception) {
+                val durationMs = (System.nanoTime() - startNano) / 1_000_000L
                 appendLog("⚠️ Error in [$pluginId] onMessageReceived hook: ${e.message}")
+                recordExecutionLog(pluginId, "onMessageReceived", durationMs, false, "", e.message)
             }
         }
         return currentText
@@ -1075,13 +1128,17 @@ object ULuaEngine {
         var handled = false
         pluginHooks.forEach { (pluginId, hooks) ->
             val hookFunc = hooks["onSlashCommand"] ?: return@forEach
+            val startNano = System.nanoTime()
             try {
                 val ret = hookFunc.call(LuaValue.valueOf(cmd), LuaValue.valueOf(args))
-                if (ret.isboolean() && ret.toboolean()) {
-                    handled = true
-                }
+                val durationMs = (System.nanoTime() - startNano) / 1_000_000L
+                val resBool = ret.isboolean() && ret.toboolean()
+                if (resBool) handled = true
+                recordExecutionLog(pluginId, "onSlashCommand(/$cmd)", durationMs, true, resBool.toString())
             } catch (e: Exception) {
+                val durationMs = (System.nanoTime() - startNano) / 1_000_000L
                 appendLog("⚠️ Error in [$pluginId] onSlashCommand hook: ${e.message}")
+                recordExecutionLog(pluginId, "onSlashCommand(/$cmd)", durationMs, false, "", e.message)
             }
         }
         return handled
@@ -1093,10 +1150,15 @@ object ULuaEngine {
     fun dispatchChatOpened(chatId: Long, botName: String) {
         pluginHooks.forEach { (pluginId, hooks) ->
             val hookFunc = hooks["onChatOpened"] ?: return@forEach
+            val startNano = System.nanoTime()
             try {
-                hookFunc.call(LuaValue.valueOf(chatId.toDouble()), LuaValue.valueOf(botName))
+                val ret = hookFunc.call(LuaValue.valueOf(chatId.toDouble()), LuaValue.valueOf(botName))
+                val durationMs = (System.nanoTime() - startNano) / 1_000_000L
+                recordExecutionLog(pluginId, "onChatOpened", durationMs, true, ret.tojstring())
             } catch (e: Exception) {
+                val durationMs = (System.nanoTime() - startNano) / 1_000_000L
                 appendLog("⚠️ Error in [$pluginId] onChatOpened hook: ${e.message}")
+                recordExecutionLog(pluginId, "onChatOpened", durationMs, false, "", e.message)
             }
         }
     }

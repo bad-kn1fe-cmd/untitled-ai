@@ -33,7 +33,8 @@ fun VoiceRecordingBar(
     accentColor: Color,
     onCancel: () -> Unit,
     onSend: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    userSettings: com.example.data.datastore.UserSettings? = null
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "recordingPulse")
     val pulseAlpha by infiniteTransition.animateFloat(
@@ -50,11 +51,26 @@ fun VoiceRecordingBar(
     val secs = durationSec % 60
     val timeFormatted = String.format(Locale.US, "%d:%02d", mins, secs)
 
+    val pillShape = RoundedCornerShape(24.dp)
+    val backdrop = LocalLiquidBackdrop.current
+    val isLiquid = userSettings?.liquidGlassEnabled == true && backdrop != null
+
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
-        modifier = modifier.fillMaxWidth()
+        shape = pillShape,
+        color = if (isLiquid) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+        border = if (isLiquid) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (isLiquid && userSettings != null) {
+                    Modifier.liquidGlassBackdrop(
+                        userSettings = userSettings,
+                        shape = pillShape,
+                        backdrop = backdrop,
+                        enableShadow = true
+                    )
+                } else Modifier
+            )
     ) {
         Row(
             modifier = Modifier

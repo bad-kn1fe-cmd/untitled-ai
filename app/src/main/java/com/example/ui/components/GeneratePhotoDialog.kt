@@ -141,7 +141,7 @@ fun GeneratePhotoDialog(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${if (isEn) "Character" else "Персонаж"}: ${character.name}",
+                        text = "${if (isEn) "Character" else "Персонаж"}: ${character.uiName}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )

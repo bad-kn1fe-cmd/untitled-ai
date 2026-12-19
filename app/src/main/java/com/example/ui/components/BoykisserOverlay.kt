@@ -60,7 +60,8 @@ fun BoykisserOverlay(
             variant
         } else {
             val normalized = if (variant.equals("classic", ignoreCase = true)) "boykisser" else variant
-            val found = com.example.util.PetManager.DEFAULT_PETS.find { it.id.equals(normalized, ignoreCase = true) }
+            val found = com.example.util.PetManager.getCachedPets().find { it.id.equals(normalized, ignoreCase = true) }
+                ?: com.example.util.PetManager.DEFAULT_PETS.find { it.id.equals(normalized, ignoreCase = true) }
             found?.imageUrl ?: "https://raw.githubusercontent.com/bad-kn1fe-cmd/box-of-untitledAI/main/pets/boykisser_classic.png"
         }
     }

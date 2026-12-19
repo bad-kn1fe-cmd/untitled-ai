@@ -51,14 +51,14 @@ object MemoryEngine {
 
             val msgTextBuilder = StringBuilder()
             for (m in recentMessages) {
-                val author = if (m.sender == "user") "Пользователь" else character.name
+                val author = if (m.sender == "user") "Пользователь" else character.uiName
                 msgTextBuilder.append("$author: ${m.content}\n")
             }
 
             val latestRel = relationshipDao.getLatestRelationshipTable(chat.id)
             val currentBoard = com.example.util.RelationshipBoardHelper.parseBoard(
                 json = latestRel?.boardJson?.takeIf { it.isNotBlank() } ?: character.relationshipBoardJson,
-                mainCharName = character.name,
+                mainCharName = character.uiName,
                 playerName = "Игрок",
                 startingRelationship = chat.relationshipType.ifBlank { character.startingRelationship },
                 customRelationship = chat.customRelationship.ifBlank { character.customRelationship },
@@ -71,7 +71,7 @@ object MemoryEngine {
             }
 
             val prompt = RoleplayPromptBuilder.buildSummaryPrompt(
-                characterName = character.name,
+                characterName = character.uiName,
                 initialPlot = initialPlot,
                 previousSummary = latestSummary?.summaryText,
                 messagesText = msgTextBuilder.toString(),

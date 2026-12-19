@@ -41,7 +41,13 @@ data class StoreBotItem(
     val voiceStyle: String,
     val isAdult: Boolean,
     val author: String,
-    val rawJson: String
+    val rawJson: String,
+    val communicationFormality: String = "adaptive",
+    val startingRelationship: String = "strangers",
+    val customRelationship: String = "",
+    val initialRelationshipTitle: String = "",
+    val initialRelationshipPercent: Int = -1,
+    val relationshipBoardJson: String = ""
 ) {
     fun toCharacterEntity(context: Context? = null): CharacterEntity {
         // If avatar is base64, save to local disk to keep SQLite / CursorWindow fast and safe
@@ -121,10 +127,119 @@ data class StoreBotItem(
             tags = tagsArray.toString(),
             voiceStyle = voiceStyle,
             isAdult = isAdult,
-            author = author.ifBlank { "UntitledAI" }
+            startingRelationship = startingRelationship,
+            customRelationship = customRelationship,
+            initialRelationshipTitle = initialRelationshipTitle,
+            initialRelationshipPercent = initialRelationshipPercent,
+            communicationFormality = communicationFormality,
+            author = author.ifBlank { "UntitledAI" },
+            relationshipBoardJson = relationshipBoardJson
         )
     }
+
+    fun parsedKnowledgeCardItems(): List<StoreKnowledgeCardItem> {
+        val list = mutableListOf<StoreKnowledgeCardItem>()
+        if (knowledgeCards.isBlank() || knowledgeCards == "[]") return list
+        try {
+            val arr = JSONArray(knowledgeCards)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val isImportant = obj.optBoolean("isImportant", false) ||
+                    obj.optBoolean("important", false) ||
+                    obj.optBoolean("is_important", false)
+                list.add(
+                    StoreKnowledgeCardItem(
+                        title = obj.optString("title", "").trim(),
+                        content = obj.optString("content", "").trim(),
+                        isImportant = isImportant
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+        return list
+    }
+
+    fun parsedReferenceImagesList(): List<String> {
+        val list = mutableListOf<String>()
+        if (referenceImages.isBlank() || referenceImages == "[]") return list
+        try {
+            val arr = JSONArray(referenceImages)
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i, "").trim()
+                if (item.isNotBlank()) list.add(item)
+            }
+        } catch (_: Exception) {}
+        return list
+    }
+
+    fun parsedRelationshipBoardSummary(): StoreRelationshipBoardSummary? {
+        if (relationshipBoardJson.isBlank() || relationshipBoardJson == "{}") return null
+        return try {
+            val obj = JSONObject(relationshipBoardJson)
+            val nodes = obj.optJSONArray("nodes") ?: JSONArray()
+            val edges = obj.optJSONArray("edges") ?: JSONArray()
+            if (nodes.length() == 0 && edges.length() == 0) return null
+            val names = mutableListOf<String>()
+            for (i in 0 until nodes.length()) {
+                val node = nodes.optJSONObject(i) ?: continue
+                val label = node.optString("name", node.optString("title", "")).trim()
+                val role = node.optString("relationType", node.optString("role", "")).trim()
+                val formatted = when {
+                    label.isNotBlank() && role.isNotBlank() -> "$label ($role)"
+                    label.isNotBlank() -> label
+                    else -> ""
+                }
+                if (formatted.isNotBlank() && formatted !in names) {
+                    names.add(formatted)
+                }
+            }
+            StoreRelationshipBoardSummary(
+                nodeCount = nodes.length(),
+                edgeCount = edges.length(),
+                previewNames = names
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun formatStartingRelationship(isEn: Boolean = false): String? {
+        if (initialRelationshipTitle.isNotBlank()) {
+            return if (initialRelationshipPercent >= 0) {
+                "$initialRelationshipTitle ($initialRelationshipPercent%)"
+            } else {
+                initialRelationshipTitle
+            }
+        }
+        val base = customRelationship.trim().ifBlank {
+            when (startingRelationship.lowercase()) {
+                "strangers", "" -> if (isEn) "Strangers" else "Незнакомцы"
+                "acquaintances" -> if (isEn) "Acquaintances" else "Знакомые"
+                "friends" -> if (isEn) "Friends" else "Друзья"
+                "best_friends" -> if (isEn) "Best friends" else "Лучшие друзья"
+                "crush" -> if (isEn) "Crush" else "Симпатия"
+                "dating", "lovers" -> if (isEn) "Lovers" else "Пара"
+                "rivals" -> if (isEn) "Rivals" else "Соперники"
+                "enemies" -> if (isEn) "Enemies" else "Враги"
+                "siblings" -> if (isEn) "Family" else "Семья"
+                else -> startingRelationship
+            }
+        }
+        return if (initialRelationshipPercent >= 0) "$base ($initialRelationshipPercent%)" else base
+    }
 }
+
+data class StoreKnowledgeCardItem(
+    val title: String,
+    val content: String,
+    val isImportant: Boolean
+)
+
+data class StoreRelationshipBoardSummary(
+    val nodeCount: Int,
+    val edgeCount: Int,
+    val previewNames: List<String>
+)
 
 data class StoreCatalog(
     val info: StoreInfo,
@@ -135,7 +250,7 @@ class StoreRepository(private val context: Context) {
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
     private fun getFreshUrls(): List<String> {
@@ -238,36 +353,15 @@ class StoreRepository(private val context: Context) {
     }
 
     fun sanitizeJson(raw: String): String {
-        var clean = raw.trim()
-        // Strip UTF-8 BOM if present
-        if (clean.startsWith("\uFEFF")) {
-            clean = clean.substring(1)
-        }
-
-        // 1. Fix missing values where key is followed by newline and next key: "avatar_uri": \n "short_description"
-        clean = clean.replace(Regex("\"([a-zA-Z0-9_]+)\"\\s*:\\s*(?=[\\r\\n]+\\s*\"[a-zA-Z0-9_]+\")"), "\"$1\": \"\",")
-
-        // 2. Fix missing value where key has no value before newline: "avatar_uri": \n
-        clean = clean.replace(Regex("\"([a-zA-Z0-9_]+)\"\\s*:\\s*(?=[\\r\\n]+)"), "\"$1\": \"\",")
-
-        // 3. Fix unclosed card boundary: e.g. "by": "UntitledAI" }, \n { "spec": "untitled_ai_character_card"
-        // where "data": { ... } was closed with only one } before the next card in characters_list
-        clean = clean.replace(Regex("(\\}\\s*,\\s*[\\r\\n]+\\s*\\{\\s*\"spec\"\\s*:\\s*\"untitled_ai_character_card\")"), "}$1")
-
-        // 4. Fix extra closing braces at the end if someone added triple braces: }}} ]} -> }} ]}
-        clean = clean.replace(Regex("\\}\\s*\\}\\s*\\}\\s*\\]\\s*\\}"), "}} ]}")
-
-        // 5. Strip trailing commas before } or ]
-        clean = clean.replace(Regex(",\\s*([}\\]])"), "$1")
-
-        return clean
+        return BoxJsonParser.repairJsonStructure(raw)
     }
 
-    private fun parseCatalog(rawJson: String): StoreCatalog {
-        val cleanJson = sanitizeJson(rawJson)
-        try {
-            val root = JSONObject(cleanJson)
+    internal fun parseCatalog(rawJson: String): StoreCatalog {
+        val rawClean = rawJson.trim().removePrefix("\uFEFF")
+        val root = BoxJsonParser.parseOrRepairRoot(rawClean)
+            ?: return parseCatalogFallback(rawClean)
 
+        return try {
             val infoObj = root.optJSONObject("info")
             val ver = infoObj?.optString("ver", "1.0.0") ?: "1.0.0"
             val characterNumber = infoObj?.optString("character_number", "") ?: ""
@@ -277,6 +371,7 @@ class StoreRepository(private val context: Context) {
 
             for (i in 0 until listArray.length()) {
                 val cardObj = listArray.optJSONObject(i) ?: continue
+                BoxJsonParser.normalizeCardObject(cardObj)
                 val dataObj = if (cardObj.has("data")) cardObj.optJSONObject("data") else cardObj
                 if (dataObj == null) continue
 
@@ -288,22 +383,26 @@ class StoreRepository(private val context: Context) {
 
             val finalNumber = if (characterNumber.isNotBlank()) characterNumber else items.size.toString()
             val info = StoreInfo(ver = ver, characterNumber = finalNumber)
-            return StoreCatalog(info = info, characters = items)
+            StoreCatalog(info = info, characters = items)
         } catch (_: Exception) {
-            // Fallback: robust regex parsing if JSONObject throws on edge cases
-            return parseCatalogFallback(rawJson)
+            parseCatalogFallback(rawClean)
         }
     }
 
     private fun extractStoreBotItem(dataObj: JSONObject, rawJson: String): StoreBotItem? {
-        val name = dataObj.optString("name", "").trim()
+        val name = dataObj.optString("name", dataObj.optString("char_name", "")).trim()
         if (name.isBlank()) return null
 
-        val avatarUri = dataObj.optString("avatar_uri", "").trim()
-        val shortDesc = dataObj.optString("short_description", "").trim()
+        val avatarUri = firstNonBlank(
+            dataObj,
+            "avatar_uri",
+            "avatar_base64",
+            "avatar"
+        )
+        val shortDesc = dataObj.optString("short_description", dataObj.optString("description", "")).trim()
         val appearance = dataObj.optString("appearance", "").trim()
         val personality = dataObj.optString("personality", "").trim()
-        val greeting = dataObj.optString("greeting_message", "").trim()
+        val greeting = dataObj.optString("greeting_message", dataObj.optString("first_mes", "")).trim()
         val habits = dataObj.optString("habits", "").trim()
         val likes = dataObj.optString("likes", "").trim()
         val dislikes = dataObj.optString("dislikes", "").trim()
@@ -339,10 +438,41 @@ class StoreRepository(private val context: Context) {
 
         val voiceStyle = dataObj.optString("voice_style", "natural")
         val isAdult = if (dataObj.has("is_adult")) dataObj.optBoolean("is_adult", age >= 18) else (age >= 18)
-        val author = dataObj.optString("by", dataObj.optString("author", "UntitledAI")).trim().ifBlank { "UntitledAI" }
-        val bannerUri = dataObj.optString("banner_uri", dataObj.optString("banner_url", dataObj.optString("banner", ""))).trim()
-        val greetingBannerUri = dataObj.optString("greeting_banner_uri", dataObj.optString("greeting_banner_url", dataObj.optString("greeting_banner", ""))).trim()
-        val avatarFrameUri = dataObj.optString("avatar_frame_base64", dataObj.optString("avatar_frame", "")).trim()
+        val author = dataObj.optString("by", dataObj.optString("author", dataObj.optString("creator", "UntitledAI"))).trim().ifBlank { "UntitledAI" }
+        val bannerUri = firstNonBlank(
+            dataObj,
+            "banner_uri",
+            "banner_base64",
+            "banner_url",
+            "banner"
+        )
+        val greetingBannerUri = firstNonBlank(
+            dataObj,
+            "greeting_banner_uri",
+            "greeting_banner_base64",
+            "welcome_banner_uri",
+            "greeting_banner_url",
+            "greeting_banner"
+        )
+        val avatarFrameUri = firstNonBlank(
+            dataObj,
+            "avatar_frame_base64",
+            "avatar_frame_uri",
+            "avatar_frame",
+            "frame_uri"
+        )
+        val communicationFormality = dataObj.optString("communication_formality", "adaptive")
+        val startingRelationship = dataObj.optString("starting_relationship", "strangers")
+        val customRelationship = dataObj.optString("custom_relationship", "")
+        val initialRelationshipTitle = dataObj.optString("initial_relationship_title", "")
+        val initialRelationshipPercent = dataObj.optInt("initial_relationship_percent", -1)
+        val relationshipBoardJson = when {
+            dataObj.has("relationship_board") -> {
+                val b = dataObj.get("relationship_board")
+                if (b is JSONObject) b.toString() else b.toString()
+            }
+            else -> dataObj.optString("relationship_board_json", "")
+        }
 
         return StoreBotItem(
             name = name,
@@ -365,25 +495,36 @@ class StoreRepository(private val context: Context) {
             voiceStyle = voiceStyle,
             isAdult = isAdult,
             author = author,
-            rawJson = rawJson
+            rawJson = rawJson,
+            communicationFormality = communicationFormality,
+            startingRelationship = startingRelationship,
+            customRelationship = customRelationship,
+            initialRelationshipTitle = initialRelationshipTitle,
+            initialRelationshipPercent = initialRelationshipPercent,
+            relationshipBoardJson = relationshipBoardJson
         )
+    }
+
+    private fun firstNonBlank(obj: JSONObject, vararg keys: String): String {
+        for (key in keys) {
+            val value = obj.optString(key, "").trim()
+            if (value.isNotBlank() && !value.equals("null", ignoreCase = true)) {
+                return value
+            }
+        }
+        return ""
     }
 
     private fun parseCatalogFallback(rawJson: String): StoreCatalog {
         val items = mutableListOf<StoreBotItem>()
-        val clean = sanitizeJson(rawJson)
+        val cards = BoxJsonParser.extractBalancedCardObjects(rawJson)
 
-        // Try extracting character cards blocks by "spec" or "name"
-        val cardPattern = Pattern.compile("\\{[^{}]*?\"spec\"\\s*:\\s*\"untitled_ai_character_card\".*?\\}\\s*\\}", Pattern.DOTALL)
-        val matcher = cardPattern.matcher(clean)
-
-        while (matcher.find()) {
-            val cardText = matcher.group()
+        for (cardObj in cards) {
             try {
-                val cardObj = JSONObject(cardText)
+                BoxJsonParser.normalizeCardObject(cardObj)
                 val dataObj = if (cardObj.has("data")) cardObj.optJSONObject("data") else cardObj
                 if (dataObj != null) {
-                    val item = extractStoreBotItem(dataObj, cardText)
+                    val item = extractStoreBotItem(dataObj, cardObj.toString())
                     if (item != null) items.add(item)
                 }
             } catch (_: Exception) {}

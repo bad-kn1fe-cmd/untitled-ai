@@ -2,6 +2,8 @@ package com.example.ai.engine
 
 import com.example.data.local.entity.CharacterEntity
 import com.example.data.local.entity.ChatEntity
+import com.example.data.local.entity.LorebookEntity
+import com.example.data.local.entity.LorebookEntryEntity
 import com.example.data.local.entity.RelationshipTableEntity
 import com.example.data.local.entity.SummaryEntity
 import com.example.data.local.entity.UserPersonaEntity
@@ -43,7 +45,9 @@ object RoleplayPromptBuilder {
         lang: String = "ru",
         userLastMessage: String = "",
         queryEmbedding: FloatArray? = null,
-        indexedChunks: List<com.example.ai.rag.LoreChunk>? = null
+        indexedChunks: List<com.example.ai.rag.LoreChunk>? = null,
+        lorebooksWithEntries: List<Pair<LorebookEntity, List<LorebookEntryEntity>>> = emptyList(),
+        recentMessagesForLorebook: List<String> = emptyList()
     ): String {
         val isEn = lang.equals("en", ignoreCase = true) || userSettings?.appLanguage.equals("en", ignoreCase = true)
         val isFemboy = lang.equals("femboy", ignoreCase = true) || userSettings?.appLanguage.equals("femboy", ignoreCase = true)
@@ -54,7 +58,21 @@ object RoleplayPromptBuilder {
         }
 
         val userName = userPersona?.name?.ifBlank { "Пользователь" } ?: "Пользователь"
-        val charName = character.name
+        val charName = character.uiName
+
+        val scanMessages = if (recentMessagesForLorebook.isNotEmpty()) {
+            recentMessagesForLorebook
+        } else if (userLastMessage.isNotBlank()) {
+            listOf(userLastMessage)
+        } else {
+            emptyList()
+        }
+        val compiledLorebook = LorebookEngine.evaluate(
+            lorebooks = lorebooksWithEntries,
+            recentMessages = scanMessages,
+            charName = charName,
+            userName = userName
+        )
 
         val sb = StringBuilder()
 
@@ -65,6 +83,11 @@ object RoleplayPromptBuilder {
         }
         sb.append(baseTemplate)
         sb.append("\n\n")
+
+        if (compiledLorebook.topSection.isNotBlank()) {
+            sb.append("### 📖 МИР И ЛОР (LOREBOOK — НАЧАЛО КОНТЕКСТА):\n")
+            sb.append(compiledLorebook.topSection).append("\n\n")
+        }
 
         val isRagActive = userSettings?.ragEnabled != false
 
@@ -89,6 +112,11 @@ object RoleplayPromptBuilder {
                     }
                 }
             } catch (_: Exception) {}
+        }
+
+        if (compiledLorebook.beforeCharSection.isNotBlank()) {
+            sb.append("### 📖 ЛОРБУК / WORLD INFO (ДО ПЕРСОНАЖА):\n")
+            sb.append(compiledLorebook.beforeCharSection).append("\n\n")
         }
 
         // 1. Character Identity & Full Biography (ALWAYS passed in full, without greeting or images)
@@ -118,6 +146,11 @@ object RoleplayPromptBuilder {
             standardCards.forEach { (title, content) ->
                 sb.append("- **$title**: $content\n")
             }
+        }
+
+        if (compiledLorebook.afterCharSection.isNotBlank()) {
+            sb.append("\n### 📖 ЛОРБУК / WORLD INFO (ПОСЛЕ ПЕРСОНАЖА):\n")
+            sb.append(compiledLorebook.afterCharSection).append("\n")
         }
 
         // User Persona Profile (If provided)
@@ -239,7 +272,7 @@ object RoleplayPromptBuilder {
 
         // 3. Formatting Rules
         sb.append("\n### СТРОГИЕ ПРАВИЛА ФОРМАТИРОВАНИЯ:\n")
-        sb.append("1. Имя персонажа в действиях пиши двойными звёздочками: **${character.name}**\n")
+        sb.append("1. Имя персонажа в действиях пиши двойными звёздочками: **${character.uiName}**\n")
         sb.append("2. Действия персонажа, окружение и нарратив оформляй одинарными звёздочками: *посмотрела в окно и вздохнула*\n")
         sb.append("3. Внутренние мысли персонажа оформляй в угловых скобках: <Интересно, о чем он думает...>\n")
         sb.append("4. Прямую речь (реплики) пиши обычным текстом.\n")
@@ -284,6 +317,11 @@ object RoleplayPromptBuilder {
                 sb.append("\n### РЕЛЕВАНТНЫЕ ФРАГМЕНТЫ БАЗЫ ЗНАНИЙ И ЛОРА (RAG):\n")
                 sb.append(relevantLore).append("\n")
             }
+        }
+
+        if (compiledLorebook.bottomSection.isNotBlank()) {
+            sb.append("\n### 📖 ЛОРБУК / WORLD INFO (АКТУАЛЬНЫЕ ДЕТАЛИ СЦЕНЫ):\n")
+            sb.append(compiledLorebook.bottomSection).append("\n")
         }
 
         return sb.toString()
@@ -380,7 +418,7 @@ object RoleplayPromptBuilder {
 
         // Character identity and appearance (photos/descriptors)
         if (includeAppearance) {
-            sb.append("character: ${character.name}")
+            sb.append("character: ${character.uiName}")
             if (character.appearance.isNotBlank()) {
                 val cleanAppearance = character.appearance
                     .replace("\n", ", ")

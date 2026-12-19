@@ -47,7 +47,9 @@ fun ChatDropdownMenu(
     onRagDebugDialogOpen: () -> Unit,
     onClearChatDialogOpen: () -> Unit,
     onToggleArchiveChat: () -> Unit = {},
-    onFreeMemoryNewChat: () -> Unit = {}
+    onFreeMemoryNewChat: () -> Unit = {},
+    onOpenInBubble: (() -> Unit)? = null,
+    onOpenInFullApp: (() -> Unit)? = null
 ) {
     if (!expanded) return
 
@@ -73,7 +75,7 @@ fun ChatDropdownMenu(
                 if (character != null && character.avatarUri.isNotBlank()) {
                     AvatarImage(
                         uri = character.avatarUri,
-                        contentDescription = character.name,
+                        contentDescription = character.uiName,
                         size = 46.dp,
                         modifier = Modifier.clip(CircleShape),
                         frameUri = character.avatarFrameUri
@@ -124,7 +126,7 @@ fun ChatDropdownMenu(
                     }
                     Text(
                         text = if (character != null) {
-                            if (isFemboy) "Настроечки и опции чатика с ${character.name} 🐾" else if (isEn) "Chat options & settings for ${character.name}" else "Опции и управление диалогом с ${character.name}"
+                            if (isFemboy) "Настроечки и опции чатика с ${character.uiName} 🐾" else if (isEn) "Chat options & settings for ${character.uiName}" else "Опции и управление диалогом с ${character.uiName}"
                         } else {
                             if (isEn) "Chat Options & Settings" else "Опции и управление диалогом"
                         },
@@ -294,6 +296,34 @@ fun ChatDropdownMenu(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
+                    if (onOpenInBubble != null) {
+                        SheetActionRow(
+                            emoji = "🫧",
+                            icon = Icons.Default.PictureInPictureAlt,
+                            title = if (isFemboy) "Открыть в пузырьке 🫧" else if (isEn) "Open in Floating Bubble" else "Открыть в пузырьке",
+                            subtitle = if (isEn) "Launch chat as a floating Android Bubble window" else "Плавающее мини-окно чата поверх экрана",
+                            onClick = {
+                                onDismissRequest()
+                                onOpenInBubble()
+                            }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.08f))
+                    }
+
+                    if (onOpenInFullApp != null) {
+                        SheetActionRow(
+                            emoji = "⛶",
+                            icon = Icons.Default.OpenInFull,
+                            title = if (isEn) "Open Full App" else "Открыть на весь экран",
+                            subtitle = if (isEn) "Expand into the main application window" else "Перейти в основное окно приложения",
+                            onClick = {
+                                onDismissRequest()
+                                onOpenInFullApp()
+                            }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.08f))
+                    }
+
                     SheetActionRow(
                         emoji = "🛠️",
                         icon = Icons.Default.Tune,

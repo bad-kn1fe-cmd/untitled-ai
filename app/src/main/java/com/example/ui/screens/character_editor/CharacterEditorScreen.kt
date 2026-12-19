@@ -65,6 +65,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 data class LoreCardData(
     val title: String,
@@ -91,6 +92,10 @@ fun CharacterEditorScreen(
     providerProfiles: List<AiProviderProfileEntity> = emptyList(),
     onGenerateBotFromPrompt: ((String, (com.example.ai.engine.GeneratedBotDraft) -> Unit, (String) -> Unit) -> Unit)? = null,
     onAssistBotInEditor: ((String, (com.example.ai.engine.GeneratedBotDraft) -> Unit, (String) -> Unit) -> Unit)? = null,
+    canPublishToGithub: Boolean = false,
+    githubUsername: String = "",
+    existingStoreBotNames: Set<String> = emptySet(),
+    onPublishToGithub: (suspend (CharacterEntity, String, (String) -> Unit) -> Result<com.example.data.repository.GitHubPublishResult>)? = null,
     onSave: (CharacterEntity) -> Unit,
     onDelete: ((CharacterEntity) -> Unit)?,
     onBack: () -> Unit,
@@ -101,7 +106,7 @@ fun CharacterEditorScreen(
     val charKey = character?.id ?: 0L
     var initializedCharId by rememberSaveable { mutableLongStateOf(if (character != null) character.id else 0L) }
 
-    var name by rememberSaveable(charKey) { mutableStateOf(character?.name ?: "") }
+    var name by rememberSaveable(charKey) { mutableStateOf(character?.uiName ?: "") }
     var avatarUri by rememberSaveable(charKey) { mutableStateOf(character?.avatarUri ?: "drawable://app_logo_black") }
     var shortDescription by rememberSaveable(charKey) { mutableStateOf(character?.shortDescription ?: "") }
     var personality by rememberSaveable(charKey) { mutableStateOf(character?.personality ?: "") }
@@ -128,7 +133,7 @@ fun CharacterEditorScreen(
         mutableStateOf(
             RelationshipBoardHelper.parseBoard(
                 json = relationshipBoardJson,
-                mainCharName = character?.name?.ifBlank { "Персонаж 1" } ?: "Персонаж 1",
+                mainCharName = character?.uiName?.ifBlank { "Персонаж 1" } ?: "Персонаж 1",
                 playerName = defaultPlayerName,
                 startingRelationship = character?.startingRelationship ?: "strangers",
                 customRelationship = character?.customRelationship ?: "",
@@ -143,7 +148,7 @@ fun CharacterEditorScreen(
             relationshipBoardJson = incoming
             boardState = RelationshipBoardHelper.parseBoard(
                 json = incoming,
-                mainCharName = character?.name?.ifBlank { "Персонаж 1" } ?: "Персонаж 1",
+                mainCharName = character?.uiName?.ifBlank { "Персонаж 1" } ?: "Персонаж 1",
                 playerName = defaultPlayerName,
                 startingRelationship = character?.startingRelationship ?: "strangers",
                 customRelationship = character?.customRelationship ?: "",
@@ -185,10 +190,20 @@ fun CharacterEditorScreen(
 
     var showImportJsonDialog by rememberSaveable { mutableStateOf(false) }
     var showExportJsonDialog by rememberSaveable { mutableStateOf(false) }
-    var jsonImportText by rememberSaveable { mutableStateOf("") }
+    var jsonImportText by remember { mutableStateOf("") }
+    var exportJsonText by remember { mutableStateOf("") }
+    var isPreparingExport by remember { mutableStateOf(false) }
     var importErrorText by rememberSaveable { mutableStateOf<String?>(null) }
 
+    var showPublishGithubDialog by remember { mutableStateOf(false) }
+    var publishCommitMessage by remember { mutableStateOf("") }
+    var isPublishingGithub by remember { mutableStateOf(false) }
+    var publishProgressText by remember { mutableStateOf("") }
+    var publishErrorText by remember { mutableStateOf<String?>(null) }
+    var publishSuccessResult by remember { mutableStateOf<com.example.data.repository.GitHubPublishResult?>(null) }
+
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val isEn = com.example.util.LocalAppLanguage.current.equals("en", ignoreCase = true)
 
     val avatarPickerLauncher = rememberLauncherForActivityResult(
@@ -240,8 +255,9 @@ fun CharacterEditorScreen(
     val saveFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null && jsonImportText.isNotBlank()) {
-            val success = com.example.util.BotExportHelper.writeToUri(context, uri, jsonImportText)
+        val contentToWrite = exportJsonText.ifBlank { jsonImportText }
+        if (uri != null && contentToWrite.isNotBlank()) {
+            val success = com.example.util.BotExportHelper.writeToUri(context, uri, contentToWrite)
             if (success) {
                 android.widget.Toast.makeText(
                     context,
@@ -308,7 +324,7 @@ fun CharacterEditorScreen(
 
     LaunchedEffect(character?.id) {
         if (character != null && character.id != 0L && initializedCharId != character.id) {
-            name = character.name
+            name = character.uiName
             avatarUri = character.avatarUri
             shortDescription = character.shortDescription
             personality = character.personality
@@ -327,7 +343,7 @@ fun CharacterEditorScreen(
             relationshipBoardJson = character.relationshipBoardJson
             boardState = RelationshipBoardHelper.parseBoard(
                 json = character.relationshipBoardJson,
-                mainCharName = character.name.ifBlank { "Персонаж 1" },
+                mainCharName = character.uiName.ifBlank { "Персонаж 1" },
                 playerName = defaultPlayerName,
                 startingRelationship = character.startingRelationship,
                 customRelationship = character.customRelationship,
@@ -614,6 +630,55 @@ fun CharacterEditorScreen(
         "playful" to "Игривый / Весёлый"
     )
 
+    val buildCharacterEntityFromForm: () -> CharacterEntity = {
+        val tagsArray = JSONArray()
+        tagsText.split(",").map { it.trim() }.filter { it.isNotBlank() }.forEach { tagsArray.put(it) }
+
+        val cardsArray = JSONArray()
+        knowledgeCards.forEach { card ->
+            if (card.title.isNotBlank() || card.content.isNotBlank()) {
+                val obj = JSONObject()
+                obj.put("title", card.title)
+                obj.put("content", card.content)
+                obj.put("isImportant", card.isImportant)
+                cardsArray.put(obj)
+            }
+        }
+
+        val serializedBoard = boardState.toJson()
+        val computedAvg = boardState.calculateAverageScore()
+        val computedTitle = boardState.calculateOverallTitle(initialRelationshipTitle.trim())
+        (character ?: CharacterEntity(name = name, avatarUri = avatarUri)).copy(
+            name = name.trim(),
+            displayName = "",
+            avatarUri = avatarUri,
+            author = author.trim().ifBlank { "UntitledAI" },
+            shortDescription = shortDescription.trim(),
+            personality = personality.trim(),
+            appearance = appearance.trim(),
+            habits = habits.trim(),
+            likes = likes.trim(),
+            dislikes = dislikes.trim(),
+            greetingMessage = greetingMessage.trim(),
+            age = age,
+            birthDate = birthDate.trim(),
+            knowledgeCards = cardsArray.toString(),
+            referenceImages = referenceImagesJson,
+            tags = tagsArray.toString(),
+            voiceStyle = voiceStyle,
+            startingRelationship = startingRelationship,
+            customRelationship = customRelationship.trim(),
+            initialRelationshipTitle = computedTitle,
+            initialRelationshipPercent = computedAvg,
+            relationshipBoardJson = serializedBoard,
+            bannerUri = bannerUri.trim(),
+            greetingBannerUri = greetingBannerUri.trim(),
+            communicationFormality = communicationFormality,
+            avatarFrameUri = avatarFrameUri.trim(),
+            isAdult = isAdult
+        )
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -634,42 +699,27 @@ fun CharacterEditorScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        val serializedBoard = boardState.toJson()
-                        val computedAvg = boardState.calculateAverageScore()
-                        val computedTitle = boardState.calculateOverallTitle(initialRelationshipTitle.trim())
-                        val entity = (character ?: CharacterEntity(name = name, avatarUri = avatarUri)).copy(
-                            name = name.trim(),
-                            avatarUri = avatarUri,
-                            shortDescription = shortDescription.trim(),
-                            personality = personality.trim(),
-                            appearance = appearance.trim(),
-                            habits = habits.trim(),
-                            likes = likes.trim(),
-                            dislikes = dislikes.trim(),
-                            greetingMessage = greetingMessage.trim(),
-                            age = age,
-                            birthDate = birthDate.trim(),
-                            voiceStyle = voiceStyle,
-                            isAdult = isAdult,
-                            avatarFrameUri = avatarFrameUri.trim(),
-                            bannerUri = bannerUri.trim(),
-                            greetingBannerUri = greetingBannerUri.trim(),
-                            startingRelationship = startingRelationship,
-                            customRelationship = customRelationship.trim(),
-                            initialRelationshipTitle = computedTitle,
-                            initialRelationshipPercent = computedAvg,
-                            relationshipBoardJson = serializedBoard,
-                            author = author.trim().ifBlank { "UntitledAI" }
-                        )
-                        jsonImportText = com.example.data.repository.CharacterSerializer.exportToJson(entity)
-                        showExportJsonDialog = true
-                    }) {
-                        Icon(
-                            imageVector = Icons.Default.FileDownload,
-                            contentDescription = if (isEn) "Export JSON" else "Экспорт JSON",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    IconButton(
+                        enabled = !isPreparingExport,
+                        onClick = {
+                            val entity = buildCharacterEntityFromForm()
+                            isPreparingExport = true
+                            coroutineScope.launch {
+                                exportJsonText = com.example.data.repository.CharacterSerializer.exportToJsonAsync(entity, context)
+                                isPreparingExport = false
+                                showExportJsonDialog = true
+                            }
+                        }
+                    ) {
+                        if (isPreparingExport) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.FileDownload,
+                                contentDescription = if (isEn) "Export JSON" else "Экспорт JSON",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
 
                     IconButton(onClick = {
@@ -706,52 +756,7 @@ fun CharacterEditorScreen(
                     Button(
                         onClick = {
                             if (name.isBlank()) return@Button
-                            val tagsArray = JSONArray()
-                            tagsText.split(",").map { it.trim() }.filter { it.isNotBlank() }.forEach { tagsArray.put(it) }
-
-                            val cardsArray = JSONArray()
-                            knowledgeCards.forEach { card ->
-                                if (card.title.isNotBlank() || card.content.isNotBlank()) {
-                                    val obj = JSONObject()
-                                    obj.put("title", card.title)
-                                    obj.put("content", card.content)
-                                    obj.put("isImportant", card.isImportant)
-                                    cardsArray.put(obj)
-                                }
-                            }
-
-                            val serializedBoard = boardState.toJson()
-                            val computedAvg = boardState.calculateAverageScore()
-                            val computedTitle = boardState.calculateOverallTitle(initialRelationshipTitle.trim())
-                            val entity = (character ?: CharacterEntity(name = name, avatarUri = avatarUri)).copy(
-                                name = name.trim(),
-                                avatarUri = avatarUri,
-                                author = author.trim().ifBlank { "UntitledAI" },
-                                shortDescription = shortDescription.trim(),
-                                personality = personality.trim(),
-                                appearance = appearance.trim(),
-                                habits = habits.trim(),
-                                likes = likes.trim(),
-                                dislikes = dislikes.trim(),
-                                greetingMessage = greetingMessage.trim(),
-                                age = age,
-                                birthDate = birthDate.trim(),
-                                knowledgeCards = cardsArray.toString(),
-                                referenceImages = referenceImagesJson,
-                                tags = tagsArray.toString(),
-                                voiceStyle = voiceStyle,
-                                startingRelationship = startingRelationship,
-                                customRelationship = customRelationship.trim(),
-                                initialRelationshipTitle = computedTitle,
-                                initialRelationshipPercent = computedAvg,
-                                relationshipBoardJson = serializedBoard,
-                                bannerUri = bannerUri.trim(),
-                                greetingBannerUri = greetingBannerUri.trim(),
-                                communicationFormality = communicationFormality,
-                                avatarFrameUri = avatarFrameUri.trim(),
-                                isAdult = isAdult
-                            )
-                            onSave(entity)
+                            onSave(buildCharacterEntityFromForm())
                         },
                         enabled = name.isNotBlank() && !isOverLimit,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
@@ -875,6 +880,89 @@ fun CharacterEditorScreen(
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+            }
+
+            if (canPublishToGithub && onPublishToGithub != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFF10B981).copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Code,
+                                contentDescription = null,
+                                tint = Color(0xFF10B981),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "box-of-untitledAI/box.json",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (githubUsername.isNotBlank()) {
+                                    Text(
+                                        text = "@$githubUsername",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                if (name.isBlank()) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        if (isEn) "Enter character name first" else "Сначала укажите имя персонажа",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    publishCommitMessage = "Add character: ${name.trim()}"
+                                    publishErrorText = null
+                                    publishSuccessResult = null
+                                    publishProgressText = ""
+                                    showPublishGithubDialog = true
+                                }
+                            },
+                            enabled = !isOverLimit,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF10B981),
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isEn) "Publish to GitHub" else "Выложить в Github",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -2441,6 +2529,18 @@ fun CharacterEditorScreen(
     if (showExportJsonDialog) {
         val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
         var isCopied by remember { mutableStateOf(false) }
+        val isLargeExport = exportJsonText.length > 25_000
+        val previewJsonText = remember(exportJsonText) {
+            if (!isLargeExport) {
+                exportJsonText
+            } else {
+                exportJsonText.replace(Regex("data:image\\\\?/([a-zA-Z0-9+.-]+);base64,([A-Za-z0-9+/=\\\\]{80,})")) { match ->
+                    val mimeSub = match.groupValues[1]
+                    val b64 = match.groupValues[2]
+                    "data:image/$mimeSub;base64,${b64.take(48)}...[Base64 ${b64.length} chars]"
+                }
+            }
+        }
 
         Dialog(onDismissRequest = { showExportJsonDialog = false }) {
             Surface(
@@ -2448,7 +2548,7 @@ fun CharacterEditorScreen(
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.8f)
+                    .fillMaxHeight(0.82f)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -2466,10 +2566,30 @@ fun CharacterEditorScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    if (isLargeExport) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (isEn) {
+                                    "Compact preview shown (${exportJsonText.length / 1024} KB). Copy and Save export the full JSON with all Base64 images."
+                                } else {
+                                    "Показан компактный предпросмотр (${exportJsonText.length / 1024} КБ). При копировании и скачивании сохраняется полный JSON со всеми Base64-изображениями."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                    } else {
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
 
                     OutlinedTextField(
-                        value = jsonImportText,
+                        value = previewJsonText,
                         onValueChange = {},
                         readOnly = true,
                         modifier = Modifier
@@ -2488,7 +2608,7 @@ fun CharacterEditorScreen(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(jsonImportText))
+                                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(exportJsonText))
                                 isCopied = true
                             }
                         ) {
@@ -2503,7 +2623,7 @@ fun CharacterEditorScreen(
                                 try {
                                     saveFileLauncher.launch("$fileName.json")
                                 } catch (_: Exception) {
-                                    val uri = com.example.util.BotExportHelper.saveJsonToDownloads(context, fileName, jsonImportText)
+                                    val uri = com.example.util.BotExportHelper.saveJsonToDownloads(context, fileName, exportJsonText)
                                     if (uri != null) {
                                         android.widget.Toast.makeText(context, if (isEn) "Saved to Downloads/UntitledAI" else "Сохранено в Загрузки/UntitledAI", android.widget.Toast.LENGTH_LONG).show()
                                         showExportJsonDialog = false
@@ -2515,6 +2635,303 @@ fun CharacterEditorScreen(
                             Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(if (isEn) "Save to File (.json)" else "Скачать в файл (.json)", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (canPublishToGithub && onPublishToGithub != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                showExportJsonDialog = false
+                                if (name.isBlank()) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        if (isEn) "Enter character name first" else "Сначала укажите имя персонажа",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    publishCommitMessage = "Add character: ${name.trim()}"
+                                    publishErrorText = null
+                                    publishSuccessResult = null
+                                    publishProgressText = ""
+                                    showPublishGithubDialog = true
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.6f))
+                        ) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isEn) "Publish to GitHub (box.json)" else "Выложить в Github (box.json)",
+                                color = Color(0xFF10B981),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Publish Character to GitHub box.json Dialog
+    if (showPublishGithubDialog && canPublishToGithub && onPublishToGithub != null) {
+        val trimmedName = name.trim()
+        val alreadyExistsInStore = existingStoreBotNames.any { it.equals(trimmedName, ignoreCase = true) }
+        val refImagesCount = remember(referenceImagesJson) {
+            try { JSONArray(referenceImagesJson).length() } catch (_: Exception) { 0 }
+        }
+
+        Dialog(
+            onDismissRequest = {
+                if (!isPublishingGithub) {
+                    showPublishGithubDialog = false
+                }
+            }
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, tint = Color(0xFF10B981))
+                            Text(
+                                text = if (isEn) "Publish to GitHub" else "Выложить в Github",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (!isPublishingGithub) {
+                            IconButton(onClick = { showPublishGithubDialog = false }) {
+                                Icon(Icons.Default.Close, contentDescription = if (isEn) "Close" else "Закрыть")
+                            }
+                        }
+                    }
+
+                    // Preview card
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AvatarImage(
+                                uri = avatarUri,
+                                contentDescription = trimmedName,
+                                size = 54.dp,
+                                frameUri = avatarFrameUri
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = trimmedName.ifBlank { "Без имени" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "by ${author.trim().ifBlank { "UntitledAI" }} • ${age} лет",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val mediaSummary = buildList {
+                                    add(if (isEn) "Avatar: Base64" else "Аватар: Base64")
+                                    if (bannerUri.isNotBlank()) add(if (isEn) "Banner" else "Баннер")
+                                    if (greetingBannerUri.isNotBlank()) add(if (isEn) "Greeting banner" else "Баннер приветствия")
+                                    if (avatarFrameUri.isNotBlank()) add(if (isEn) "Frame" else "Рамка")
+                                    if (refImagesCount > 0) add(if (isEn) "Refs: $refImagesCount" else "Реф.: $refImagesCount")
+                                    add(if (isEn) "Cards: ${knowledgeCards.size}" else "Карточек: ${knowledgeCards.size}")
+                                }.joinToString(" • ")
+                                Text(
+                                    text = mediaSummary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    if (alreadyExistsInStore && publishSuccessResult == null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFF59E0B).copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (isEn) {
+                                    "A character named «$trimmedName» already exists in box.json. Publishing will append this card without overwriting existing ones."
+                                } else {
+                                    "Персонаж с именем «$trimmedName» уже есть в box.json. Публикация добавит новую карточку в конец списка, не перезаписывая старых."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    if (publishSuccessResult == null) {
+                        OutlinedTextField(
+                            value = publishCommitMessage,
+                            onValueChange = { publishCommitMessage = it },
+                            enabled = !isPublishingGithub,
+                            label = { Text(if (isEn) "Commit Message" else "Комментарий коммита") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                    }
+
+                    if (isPublishingGithub) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                            Text(
+                                text = publishProgressText.ifBlank {
+                                    if (isEn) "Publishing to box.json..." else "Публикация в box.json..."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    if (!publishErrorText.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = publishErrorText!!,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    publishSuccessResult?.let { okRes ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF10B981).copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Default.Verified, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = if (isEn) "Published to box.json!" else "Успешно выложено в box.json!",
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF10B981)
+                                    )
+                                }
+                                Text(
+                                    text = if (isEn) {
+                                        "Total characters in box.json: ${okRes.totalCharactersCount}"
+                                    } else {
+                                        "Всего персонажей в box.json: ${okRes.totalCharactersCount}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                    ) {
+                        val successVal = publishSuccessResult
+                        if (successVal != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    try {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(successVal.commitUrl)
+                                            )
+                                        )
+                                    } catch (_: Exception) {}
+                                }
+                            ) {
+                                Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("GitHub", fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = { showPublishGithubDialog = false },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
+                            ) {
+                                Text(if (isEn) "Done" else "Готово")
+                            }
+                        } else {
+                            TextButton(
+                                onClick = { showPublishGithubDialog = false },
+                                enabled = !isPublishingGithub
+                            ) {
+                                Text(if (isEn) "Cancel" else "Отмена")
+                            }
+                            Button(
+                                onClick = {
+                                    if (isPublishingGithub) return@Button
+                                    val entity = buildCharacterEntityFromForm()
+                                    isPublishingGithub = true
+                                    publishErrorText = null
+                                    publishProgressText = if (isEn) "Preparing Base64..." else "Подготовка Base64..."
+                                    coroutineScope.launch {
+                                        val res = onPublishToGithub(entity, publishCommitMessage) { step ->
+                                            publishProgressText = step
+                                        }
+                                        isPublishingGithub = false
+                                        if (res.isSuccess) {
+                                            publishSuccessResult = res.getOrThrow()
+                                        } else {
+                                            publishErrorText = res.exceptionOrNull()?.localizedMessage ?: "Ошибка публикации в GitHub"
+                                        }
+                                    }
+                                },
+                                enabled = !isPublishingGithub && name.isNotBlank(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF10B981),
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (isEn) "Publish to GitHub" else "Выложить в Github", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

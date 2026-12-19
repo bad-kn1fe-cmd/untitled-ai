@@ -32,6 +32,7 @@ import com.example.ai.engine.RoleplayPresets
 import com.example.data.local.entity.AiProviderProfileEntity
 import com.example.data.local.entity.CharacterEntity
 import com.example.data.local.entity.ChatEntity
+import com.example.data.local.entity.LorebookEntity
 import com.example.ui.components.AppAsyncImage
 import com.example.ui.components.AvatarImage
 import com.example.ui.components.AdaptiveIconText
@@ -43,6 +44,11 @@ fun ChatSettingsScreen(
     chat: ChatEntity,
     character: CharacterEntity,
     providers: List<AiProviderProfileEntity>,
+    lorebooks: List<LorebookEntity> = emptyList(),
+    linkedChatLorebookIds: Set<Long> = emptySet(),
+    linkedCharacterLorebookIds: Set<Long> = emptySet(),
+    onToggleChatLorebook: (Long, Boolean) -> Unit = { _, _ -> },
+    onOpenLorebooks: () -> Unit = {},
     onSave: (ChatEntity) -> Unit,
     onDeleteChat: () -> Unit,
     onBack: () -> Unit,
@@ -190,14 +196,14 @@ fun ChatSettingsScreen(
                             if (bannerModel.isNotBlank()) {
                                 AppAsyncImage(
                                     model = bannerModel,
-                                    contentDescription = "Баннер ${character.name}",
+                                    contentDescription = "Баннер ${character.uiName}",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else if (character.avatarUri.isNotBlank()) {
                                 AppAsyncImage(
                                     model = character.avatarUri,
-                                    contentDescription = "Баннер ${character.name}",
+                                    contentDescription = "Баннер ${character.uiName}",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -247,7 +253,7 @@ fun ChatSettingsScreen(
                                 ) {
                                     AvatarImage(
                                         uri = character.avatarUri,
-                                        contentDescription = character.name,
+                                        contentDescription = character.uiName,
                                         size = 72.dp,
                                         frameUri = character.avatarFrameUri
                                     )
@@ -809,6 +815,56 @@ fun ChatSettingsScreen(
                 }
             }
 
+            // 5.5 Lorebooks (World Info)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isEn) "Lorebooks (World Info)" else "Лорбуки (World Info)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    TextButton(onClick = onOpenLorebooks) {
+                        Text(if (isEn) "Manage" else "Управлять")
+                    }
+                }
+                if (lorebooks.isEmpty()) {
+                    Text(
+                        text = if (isEn) "No lorebooks created yet." else "Лорбуков пока нет. Создай или импортируй в разделе «Лорбуки».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(lorebooks, key = { it.id }) { book ->
+                            val isAuto = book.isGlobal || book.id in linkedCharacterLorebookIds
+                            val isLinkedToChat = book.id in linkedChatLorebookIds
+                            FilterChip(
+                                selected = isLinkedToChat || isAuto,
+                                onClick = {
+                                    if (!isAuto) {
+                                        onToggleChatLorebook(book.id, !isLinkedToChat)
+                                    }
+                                },
+                                label = {
+                                    val suffix = when {
+                                        book.isGlobal -> if (isEn) " (Global)" else " (Глобал)"
+                                        book.id in linkedCharacterLorebookIds -> if (isEn) " (Char)" else " (Перс)"
+                                        else -> ""
+                                    }
+                                    Text("${book.name}$suffix")
+                                },
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             // 6. Delete chat
             item {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -843,7 +899,7 @@ fun ChatSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Внешность: ${character.name}",
+                            text = "Внешность: ${character.uiName}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )

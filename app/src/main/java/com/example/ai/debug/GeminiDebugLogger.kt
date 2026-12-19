@@ -25,6 +25,13 @@ data class GeminiDebugSession(
     val model: String,
     val isStreaming: Boolean,
     val startTimeMs: Long,
+    val providerType: String = "GEMINI",
+    var endpointUrl: String = "",
+    var requestPayloadJson: String = "",
+    var rawResponsePreview: String = "",
+    var estimatedPromptTokens: Int = 0,
+    var firstTokenTimeMs: Long? = null,
+    var tokensPerSecond: Double? = null,
     var endTimeMs: Long? = null,
     var httpStatusCode: Int? = null,
     var httpHeaders: Map<String, String> = emptyMap(),
@@ -47,22 +54,33 @@ data class GeminiDebugSession(
     val chunks: MutableList<GeminiChunkLog> = mutableListOf(),
     val logLines: MutableList<String> = mutableListOf()
 ) {
+    val ttfbMs: Long?
+        get() = (firstTokenTimeMs ?: responseStartTimeMs)?.let { it - startTimeMs }
+
     fun toFormattedLog(): String {
         val sb = StringBuilder()
         val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
         sb.appendLine("==================================================")
-        sb.appendLine("       GEMINI API DIAGNOSTIC REPORT: $requestId")
+        sb.appendLine("       AI API DIAGNOSTIC REPORT: $requestId")
         sb.appendLine("==================================================")
         sb.appendLine("Request ID:           $requestId")
+        sb.appendLine("Provider:             $providerType")
         sb.appendLine("Model:                $model")
+        if (endpointUrl.isNotBlank()) {
+            sb.appendLine("Endpoint:             $endpointUrl")
+        }
         sb.appendLine("Streaming (SSE):      ${if (isStreaming) "YES" else "NO"}")
         sb.appendLine("Start Time:           ${sdf.format(Date(startTimeMs))}")
         if (endTimeMs != null) {
             sb.appendLine("End Time:             ${sdf.format(Date(endTimeMs!!))} (Total: ${endTimeMs!! - startTimeMs} ms)")
         }
-        if (responseStartTimeMs != null) {
-            sb.appendLine("Time to First Byte:   ${responseStartTimeMs!! - startTimeMs} ms")
+        if (ttfbMs != null) {
+            sb.appendLine("Time to First Byte:   ${ttfbMs} ms")
         }
+        if (tokensPerSecond != null) {
+            sb.appendLine("Generation Speed:     ${String.format(Locale.US, "%.1f", tokensPerSecond)} tok/s")
+        }
+        sb.appendLine("Est. Prompt Tokens:   ~$estimatedPromptTokens")
         sb.appendLine("Connection Status:    $connectionStatus")
         sb.appendLine("HTTP Status Code:     ${httpStatusCode ?: "N/A"}")
         sb.appendLine("Chunks Received:      $chunksCount")
@@ -121,6 +139,26 @@ data class GeminiDebugSession(
     }
 }
 
+data class DevNetworkOverridesState(
+    val forceDisableStreaming: Boolean = false,
+    val overrideTimeoutSeconds: Int? = null,
+    val simulatedErrorType: String? = null, // null, "HTTP_429", "HTTP_500", "TIMEOUT", "EMPTY_RESPONSE", "MOCK_OK"
+    val mockResponseText: String = "[DEV MOCK] Тестовый ответ от оверрайда сети."
+)
+
+object DevTestOverrides {
+    private val _state = MutableStateFlow(DevNetworkOverridesState())
+    val state = _state.asStateFlow()
+
+    fun update(transform: (DevNetworkOverridesState) -> DevNetworkOverridesState) {
+        _state.value = transform(_state.value)
+    }
+
+    fun reset() {
+        _state.value = DevNetworkOverridesState()
+    }
+}
+
 object GeminiDebugLogger {
     private const val TAG = "GeminiDebug"
     private val counter = AtomicInteger(1)
@@ -134,23 +172,42 @@ object GeminiDebugLogger {
     private val _activeSession = MutableStateFlow<GeminiDebugSession?>(null)
     val activeSession = _activeSession.asStateFlow()
 
-    fun nextRequestId(): String {
-        return String.format(Locale.US, "GEMINI-DEBUG-%03d", counter.getAndIncrement())
+    fun nextRequestId(prefix: String = "API"): String {
+        val clean = prefix.uppercase(Locale.US).replace(Regex("[^A-Z0-9_-]"), "").ifBlank { "API" }
+        return String.format(Locale.US, "%s-%03d", clean, counter.getAndIncrement())
+    }
+
+    fun estimateTokens(text: String): Int {
+        if (text.isBlank()) return 0
+        return (text.length / 3.5).toInt().coerceAtLeast(1)
     }
 
     private fun now(): String = timeFormat.format(Date())
 
     @Synchronized
-    fun startSession(requestId: String, model: String, isStreaming: Boolean): GeminiDebugSession {
+    fun startSession(
+        requestId: String,
+        model: String,
+        isStreaming: Boolean,
+        providerType: String = "GEMINI",
+        endpointUrl: String = "",
+        requestPayloadJson: String = ""
+    ): GeminiDebugSession {
+        val estTokens = estimateTokens(requestPayloadJson)
         val session = GeminiDebugSession(
             requestId = requestId,
             model = model,
             isStreaming = isStreaming,
-            startTimeMs = System.currentTimeMillis()
+            startTimeMs = System.currentTimeMillis(),
+            providerType = providerType,
+            endpointUrl = sanitizeUrl(endpointUrl),
+            requestPayloadJson = requestPayloadJson,
+            estimatedPromptTokens = estTokens
         )
-        val line = "[${now()}] [START] 1. Request started: ID=$requestId, Model=$model, Streaming=$isStreaming"
+        val line = "[${now()}] [START] 1. Request started: ID=$requestId, Provider=$providerType, Model=$model, Streaming=$isStreaming, EstTokens=~$estTokens"
         session.logLines.add(line)
         Log.d(TAG, "[$requestId] $line")
+        com.example.util.AppLogCollector.log("DEBUG", "AI/$providerType", "Start $requestId model=$model stream=$isStreaming (~$estTokens tok)")
 
         _activeSession.value = session
         val currentList = _sessions.value.toMutableList()
@@ -202,6 +259,9 @@ object GeminiDebugLogger {
         rawSnippet: String
     ) {
         val session = findSession(requestId) ?: return
+        if (session.firstTokenTimeMs == null && textPiece.isNotEmpty()) {
+            session.firstTokenTimeMs = System.currentTimeMillis()
+        }
         session.chunksCount++
         session.totalCharsReceived += textPiece.length
         session.connectionStatus = "STREAMING"
@@ -261,17 +321,40 @@ object GeminiDebugLogger {
     }
 
     @Synchronized
+    fun recordRawResponse(requestId: String, rawBody: String, promptTokens: Int? = null, completionTokens: Int? = null, totalTokens: Int? = null, finishReason: String? = null) {
+        val session = findSession(requestId) ?: return
+        session.rawResponsePreview = rawBody.take(4000)
+        if (promptTokens != null) session.promptTokens = promptTokens
+        if (completionTokens != null) session.candidatesTokens = completionTokens
+        if (totalTokens != null) session.totalTokens = totalTokens
+        if (!finishReason.isNullOrBlank()) session.finishReason = finishReason
+        notifySessionUpdated(session)
+    }
+
+    @Synchronized
     fun recordSuccess(requestId: String, finalText: String) {
         val session = findSession(requestId) ?: return
-        session.endTimeMs = System.currentTimeMillis()
+        val nowMs = System.currentTimeMillis()
+        session.endTimeMs = nowMs
+        if (session.firstTokenTimeMs == null) {
+            session.firstTokenTimeMs = session.responseStartTimeMs ?: nowMs
+        }
         session.finalText = finalText
         session.finalTextLength = finalText.length
         session.connectionStatus = "COMPLETED"
 
-        val duration = session.endTimeMs!! - session.startTimeMs
-        val line = "[${now()}] [SUCCESS] 16. Final assembled text received (length: ${finalText.length} chars, total time: ${duration}ms)"
+        val outTokens = session.candidatesTokens ?: estimateTokens(finalText)
+        val genDurationMs = (nowMs - (session.firstTokenTimeMs ?: session.startTimeMs)).coerceAtLeast(100L)
+        if (outTokens > 0) {
+            session.tokensPerSecond = outTokens / (genDurationMs / 1000.0)
+        }
+
+        val duration = nowMs - session.startTimeMs
+        val tpsStr = session.tokensPerSecond?.let { String.format(Locale.US, ", %.1f tok/s", it) } ?: ""
+        val line = "[${now()}] [SUCCESS] 16. Final assembled text received (length: ${finalText.length} chars, total time: ${duration}ms$tpsStr)"
         session.logLines.add(line)
         Log.d(TAG, "[$requestId] $line")
+        com.example.util.AppLogCollector.log("INFO", "AI/${session.providerType}", "OK $requestId HTTP=${session.httpStatusCode ?: 200} TTFB=${session.ttfbMs ?: duration}ms total=${duration}ms$tpsStr")
         notifySessionUpdated(session)
     }
 
@@ -294,15 +377,16 @@ object GeminiDebugLogger {
         val line1 = "[${now()}] [ERROR] 14. Exception: $excClass - $errorMsg"
         session.logLines.add(line1)
         Log.e(TAG, "[$requestId] $line1", exception)
+        com.example.util.AppLogCollector.logError("AI/${session.providerType}", "FAIL $requestId HTTP=${session.httpStatusCode ?: "-"} $errorMsg", exception)
 
         if (isTimeout) {
-            val lineTimeout = "[${now()}] [TIMEOUT] 15. Request timed out while waiting for Gemini response / chunks"
+            val lineTimeout = "[${now()}] [TIMEOUT] 15. Request timed out while waiting for response / chunks"
             session.logLines.add(lineTimeout)
             Log.e(TAG, "[$requestId] $lineTimeout")
         }
 
         if (emptyReason != null) {
-            val lineReason = "[${now()}] [EMPTY_DECISION] 17. Reason app decided \"Ответ Gemini не пришел\": $emptyReason"
+            val lineReason = "[${now()}] [EMPTY_DECISION] 17. Reason app decided empty response: $emptyReason"
             session.logLines.add(lineReason)
             Log.e(TAG, "[$requestId] $lineReason")
         }

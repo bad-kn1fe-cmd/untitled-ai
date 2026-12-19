@@ -25,3 +25,6 @@ app/release/
 release/
 .DS_Store
 Thumbs.db
+
+# Firebase config (contains API keys)
+app/google-services.json

@@ -36,14 +36,16 @@ data class CharacterEntity(
     val lastInteractedAt: Long = 0L,
     val createdAt: Long = System.currentTimeMillis(),
     val author: String = "UntitledAI",
-    val relationshipBoardJson: String = "" // JSON графа Доски отношений (БЕТА)
+    val relationshipBoardJson: String = "", // JSON графа Доски отношений (БЕТА)
+    val displayName: String = "" // Оригинальное имя для UI, если внутреннее name получило суффикс (например "Элиот 1")
 ) {
     val by: String get() = author
+    val uiName: String get() = displayName.ifBlank { name }
 
     fun getParsedRelationshipBoard(playerName: String = "Игрок"): com.example.util.RelationshipBoardState {
         return com.example.util.RelationshipBoardHelper.parseBoard(
             json = relationshipBoardJson,
-            mainCharName = name,
+            mainCharName = uiName,
             playerName = playerName,
             startingRelationship = startingRelationship,
             customRelationship = customRelationship,

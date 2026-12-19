@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entity.CharacterEntity
 import com.example.data.repository.StoreBotItem
 import com.example.ui.components.AppAsyncImage
@@ -619,6 +620,7 @@ fun StoreBotCard(
                 // Bot Avatar
                 AvatarImage(
                     uri = bot.avatarUri.ifBlank { "drawable://app_logo_black" },
+                    frameUri = bot.avatarFrameUri,
                     contentDescription = bot.name,
                     size = 64.dp
                 )
@@ -798,67 +800,126 @@ fun BotDetailDialog(
     onDismiss: () -> Unit,
     onDownload: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.85f)
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 540.dp)
+                .fillMaxHeight(0.86f)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Dialog Header
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        AvatarImage(
-                            uri = bot.avatarUri.ifBlank { "drawable://app_logo_black" },
-                            contentDescription = bot.name,
-                            size = 44.dp
+                // Dialog Header (with banner when present)
+                if (bot.bannerUri.isNotBlank()) {
+                    Box(modifier = Modifier.fillMaxWidth().height(148.dp)) {
+                        AppAsyncImage(
+                            model = bot.bannerUri,
+                            contentDescription = "Баннер ${bot.name}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = bot.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Box(
+                            modifier = Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)))
                             )
-                            Text(
-                                text = if (isEn) "by: ${bot.author}" else "Автор: ${bot.author}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = if (isEn) "Close" else "Закрыть", tint = Color.White)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomStart)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            AvatarImage(
+                                uri = bot.avatarUri.ifBlank { "drawable://app_logo_black" },
+                                frameUri = bot.avatarFrameUri,
+                                contentDescription = bot.name,
+                                size = 64.dp
                             )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = bot.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isEn) "by: ${bot.author}" else "Автор: ${bot.author}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = if (isEn) "Close" else "Закрыть")
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-
-                // Knowledge Cards / Lore
-                val parsedKnowledgeCards = remember(bot.knowledgeCards) {
-                    val list = mutableListOf<Pair<String, String>>()
-                    try {
-                        val arr = JSONArray(bot.knowledgeCards)
-                        for (i in 0 until arr.length()) {
-                            val obj = arr.getJSONObject(i)
-                            list.add(obj.optString("title") to obj.optString("content"))
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            AvatarImage(
+                                uri = bot.avatarUri.ifBlank { "drawable://app_logo_black" },
+                                frameUri = bot.avatarFrameUri,
+                                contentDescription = bot.name,
+                                size = 56.dp
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = bot.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isEn) "by: ${bot.author}" else "Автор: ${bot.author}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                    } catch (_: Exception) {}
-                    list
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, contentDescription = if (isEn) "Close" else "Закрыть")
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                 }
+
+                // Knowledge Cards / Lore & Board Summary
+                val parsedKnowledgeCards = remember(bot.knowledgeCards) { bot.parsedKnowledgeCardItems() }
+                val boardSummary = remember(bot.relationshipBoardJson) { bot.parsedRelationshipBoardSummary() }
+                val refImages = remember(bot.referenceImages) { bot.parsedReferenceImagesList() }
+                val relationLabel = remember(
+                    bot.startingRelationship,
+                    bot.customRelationship,
+                    bot.initialRelationshipTitle,
+                    bot.initialRelationshipPercent,
+                    isEn
+                ) { bot.formatStartingRelationship(isEn = isEn) }
 
                 // Scrollable Content
                 LazyColumn(
@@ -878,14 +939,34 @@ fun BotDetailDialog(
                         }
                     }
 
-                    // Greeting Message Preview
-                    if (bot.greetingMessage.isNotBlank()) {
+                    // Greeting Banner & Message Preview
+                    if (bot.greetingBannerUri.isNotBlank() || bot.greetingMessage.isNotBlank()) {
                         item {
-                            DetailSection(
-                                title = if (isEn) "First Greeting Message" else "Первое сообщение бота",
-                                content = bot.greetingMessage,
-                                isQuote = true
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (bot.greetingBannerUri.isNotBlank()) {
+                                    Text(
+                                        text = if (isEn) "Greeting Banner" else "Приветственный баннер",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    AppAsyncImage(
+                                        model = bot.greetingBannerUri,
+                                        contentDescription = "Приветственный баннер ${bot.name}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(120.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                    )
+                                }
+                                if (bot.greetingMessage.isNotBlank()) {
+                                    DetailSection(
+                                        title = if (isEn) "First Greeting Message" else "Первое сообщение бота",
+                                        content = bot.greetingMessage,
+                                        isQuote = true
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -939,18 +1020,99 @@ fun BotDetailDialog(
                         }
                     }
 
+                    // Relationships & Relationship Board
+                    if (relationLabel != null || boardSummary != null) {
+                        item {
+                            Text(
+                                text = if (isEn) "Relationships & Board" else "Отношения и связи",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (relationLabel != null) {
+                                        Text(
+                                            text = if (isEn) "Starting relationship: $relationLabel" else "Стартовые отношения: $relationLabel",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    if (boardSummary != null) {
+                                        Text(
+                                            text = if (isEn) {
+                                                "Relationship board: ${boardSummary.nodeCount} nodes, ${boardSummary.edgeCount} links"
+                                            } else {
+                                                "Доска связей: ${boardSummary.nodeCount} узл., ${boardSummary.edgeCount} связ."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        if (boardSummary.previewNames.isNotEmpty()) {
+                                            Text(
+                                                text = boardSummary.previewNames.take(6).joinToString(" • "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Reference Images
+                    if (refImages.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = if (isEn) "References (${refImages.size})" else "Референсы (${refImages.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                refImages.take(6).forEach { imgModel ->
+                                    AppAsyncImage(
+                                        model = imgModel,
+                                        contentDescription = "Референс ${bot.name}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(82.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Knowledge Cards / Lore
                     if (parsedKnowledgeCards.isNotEmpty()) {
                         item {
                             var collapsedIndices by remember(bot.name) { mutableStateOf(setOf<Int>()) }
                             val allCollapsed = collapsedIndices.size >= parsedKnowledgeCards.size
+                            val importantCount = parsedKnowledgeCards.count { it.isImportant }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (isEn) "Lore & Knowledge Cards (${parsedKnowledgeCards.size})" else "Карточки знаний и лор (${parsedKnowledgeCards.size})",
+                                    text = if (isEn) {
+                                        if (importantCount > 0) "Lore & Cards (${parsedKnowledgeCards.size}, important: $importantCount)"
+                                        else "Lore & Knowledge Cards (${parsedKnowledgeCards.size})"
+                                    } else {
+                                        if (importantCount > 0) "Карточки знаний (${parsedKnowledgeCards.size}, важных: $importantCount)"
+                                        else "Карточки знаний и лор (${parsedKnowledgeCards.size})"
+                                    },
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -975,12 +1137,22 @@ fun BotDetailDialog(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                parsedKnowledgeCards.forEachIndexed { idx, (title, content) ->
+                                parsedKnowledgeCards.forEachIndexed { idx, card ->
                                     val isCardCollapsed = idx in collapsedIndices
+                                    val cardBg = if (card.isImportant) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                    }
+                                    val cardBorder = if (card.isImportant) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                                        color = cardBg,
+                                        border = BorderStroke(1.dp, cardBorder),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
@@ -994,12 +1166,40 @@ fun BotDetailDialog(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = title.ifBlank { if (isEn) "Card #${idx + 1}" else "Карточка #${idx + 1}" },
-                                                    fontWeight = FontWeight.Bold,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    modifier = Modifier.weight(1f)
-                                                )
+                                                Row(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = if (card.isImportant) {
+                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                                        } else {
+                                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+                                                        }
+                                                    ) {
+                                                        Text(
+                                                            text = if (card.isImportant) (if (isEn) "Important" else "Важная") else (if (isEn) "Lore" else "Лор"),
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = if (card.isImportant) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                                            },
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = card.title.ifBlank { if (isEn) "Card #${idx + 1}" else "Карточка #${idx + 1}" },
+                                                        fontWeight = FontWeight.Bold,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                }
                                                 Icon(
                                                     imageVector = if (isCardCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
                                                     contentDescription = null,
@@ -1011,7 +1211,7 @@ fun BotDetailDialog(
                                                 Column {
                                                     Spacer(modifier = Modifier.height(4.dp))
                                                     Text(
-                                                        text = content,
+                                                        text = card.content,
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
@@ -1064,54 +1264,77 @@ fun BotDetailDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.End,
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.padding(end = 8.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text(if (isEn) "Close" else "Закрыть")
+                        Text(
+                            text = if (isEn) "Close" else "Закрыть",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     if (isDownloading) {
                         FilledTonalButton(
                             onClick = {},
                             enabled = false,
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1.4f)
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isEn) "Downloading..." else "Загрузка...")
+                            Text(
+                                text = if (isEn) "Downloading..." else "Загрузка...",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     } else if (isInstalled) {
                         Button(
                             onClick = onDownload,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1.4f),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary
                             )
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isEn) "Update Bot" else "Обновить бота")
+                            Text(
+                                text = if (isEn) "Update Bot" else "Обновить бота",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     } else {
                         Button(
                             onClick = onDownload,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1.4f),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary
                             )
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isEn) "Download to Library" else "Скачать к себе")
+                            Text(
+                                text = if (isEn) "Download" else "Скачать к себе",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

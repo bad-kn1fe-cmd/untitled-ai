@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "AI Roleplay"
 
-include(":app")
+include(":app", ":backdrop")

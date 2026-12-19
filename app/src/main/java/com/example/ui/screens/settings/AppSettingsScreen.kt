@@ -65,6 +65,10 @@ import com.example.ui.components.*
 import com.example.ui.components.AppLogo
 import com.example.ui.components.ParallaxChatWallpaper
 import com.example.ui.components.WallpaperPresetsList
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.example.ui.theme.AccentButtonTextDark
+import com.example.ui.theme.AccentPresetDetails
 import com.example.ui.theme.AccentPresets
 import com.example.ui.theme.AvailableBaseFonts
 import com.example.ui.theme.FontHelper
@@ -82,45 +86,7 @@ data class SettingsTabItem(
 
 private fun localizeAccentName(name: String, isEn: Boolean): String {
     if (!isEn) return name
-    return when (name) {
-        "Лаванда" -> "Lavender"
-        "Нежная Сакура" -> "Soft Sakura"
-        "Розовая пудра" -> "Powder Pink"
-        "Сиреневый туман" -> "Lilac Mist"
-        "Небесный пастель" -> "Sky Pastel"
-        "Мятный мусс" -> "Mint Mousse"
-        "Персиковый шелк" -> "Peach Silk"
-        "Коралловый крем" -> "Coral Cream"
-        "Мальва" -> "Mauve"
-        "Неон Циан" -> "Neon Cyan"
-        "Электро-Фиолет" -> "Electro-Violet"
-        "Неоновый Жёлтый" -> "Neon Yellow"
-        "Лазерная Маджента" -> "Laser Magenta"
-        "Токсичный Неон" -> "Toxic Neon"
-        "Неоновый Оранж" -> "Neon Orange"
-        "Ультрамарин" -> "Ultramarine"
-        "Плазма" -> "Plasma"
-        "Индиго" -> "Indigo"
-        "Сапфир" -> "Sapphire"
-        "Морская волна" -> "Sea Wave"
-        "Изумруд" -> "Emerald"
-        "Мята" -> "Mint"
-        "Бирюза" -> "Turquoise"
-        "Лайм" -> "Lime"
-        "Янтарь" -> "Amber"
-        "Закат" -> "Sunset"
-        "Рубин" -> "Ruby"
-        "Сакура" -> "Sakura"
-        "Маджента" -> "Magenta"
-        "Аметист" -> "Amethyst"
-        "Глубокий Сапфир" -> "Deep Sapphire"
-        "Бордо" -> "Bordeaux"
-        "Золотой Песок" -> "Gold Sand"
-        "Шоколад" -> "Chocolate"
-        "Сталь" -> "Steel"
-        "Обсидиан" -> "Obsidian"
-        else -> name
-    }
+    return name
 }
 
 private data class HubCategoryItem(
@@ -146,6 +112,7 @@ fun AppSettingsScreen(
     onOpenGeminiDebug: () -> Unit = {},
     onOpenVerityGame: (() -> Unit)? = null,
     onOpenPlugins: () -> Unit = {},
+    onOpenDeveloperSettings: () -> Unit = {},
     isNewYearActive: Boolean = false,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -242,7 +209,8 @@ fun AppSettingsScreen(
             SettingsTabItem(if (isEn) "AI & Models" else "ИИ & Модели", if (isEn) "Providers & API" else "Провайдеры & сеть", Icons.Default.Psychology),
             SettingsTabItem(if (isEn) "Behavior" else "Поведение", if (isEn) "Chat & tokens" else "Чат & токены", Icons.Default.Forum, badge = "AI"),
             SettingsTabItem(if (isEn) "System" else "Система", if (isEn) "Backup & system" else "Бэкап & инфо", Icons.Default.SettingsBackupRestore),
-            SettingsTabItem(if (isEn) "Plugins" else "Плагины", if (isEn) "Extensions & Lua" else "Моды & Lua", Icons.Default.Extension)
+            SettingsTabItem(if (isEn) "Plugins" else "Плагины", if (isEn) "Extensions & Lua" else "Моды & Lua", Icons.Default.Extension),
+            SettingsTabItem(if (isEn) "Account" else "Аккаунт", if (isEn) "Sync & Profile" else "Синк & профиль", Icons.Default.AccountCircle)
         )
     }
     val isVaultHub = settings.uiVariant == "vault_hub"
@@ -625,6 +593,7 @@ fun AppSettingsScreen(
                                 4 -> if (isFemboy) "Поведение и мармеладки" else if (isEn) "Behavior & Tokens" else "Поведение и генерация"
                                 5 -> if (isFemboy) "Сохраняшки и Система" else if (isEn) "Backup & System" else "Бэкапы и Система"
                                 6 -> if (isFemboy) "Плагинчики и Расширения" else if (isEn) "Plugins & Extensions" else "Плагины и Расширения"
+                                7 -> if (isEn) "Account" else "Аккаунт"
                                 else -> if (isFemboy) "Настроечки" else if (isEn) "Settings" else "Настройки"
                             }
                         } else {
@@ -794,8 +763,36 @@ fun AppSettingsScreen(
                         subtitle = if (isFemboy) "Импорт .uplugin, Motion Blur, Lua скрипты" else if (isEn) "Import .uplugin, Motion Blur, Lua scripts" else "Импорт .uplugin, Motion Blur, Lua скрипты",
                         icon = Icons.Default.Extension,
                         accentColor = Color(0xFFE11D48)
+                    ),
+                    HubCategoryItem(
+                        id = 7,
+                        title = if (isEn) "Account" else "Аккаунт",
+                        subtitle = if (isEn) "Optional Google sync (Drive appData), local avatar" else "Вход через Google, скрытая папка Диска и аватар",
+                        icon = Icons.Default.AccountCircle,
+                        accentColor = Color(0xFF0EA5E9)
                     )
-                )
+                ) + if (settings.developerSettingsUnlocked) {
+                    val devSubtitle = when {
+                        settings.githubAccessToken.isNotBlank() && settings.githubRepoWriteAccess ->
+                            if (isEn) "GitHub: @${settings.githubUsername} • box.json write OK" else "GitHub: @${settings.githubUsername} • доступ к box.json есть"
+                        settings.githubAccessToken.isNotBlank() ->
+                            if (isEn) "GitHub: @${settings.githubUsername} • no write access" else "GitHub: @${settings.githubUsername} • нет прав записи"
+                        else ->
+                            if (isEn) "GitHub auth & box.json publishing" else "Авторизация GitHub и публикация в box.json"
+                    }
+                    listOf(
+                        HubCategoryItem(
+                            id = 99,
+                            title = if (isEn) "Developer Settings" else "Настройки разработчика",
+                            subtitle = devSubtitle,
+                            icon = Icons.Default.Code,
+                            accentColor = Color(0xFF10B981),
+                            isExternalNav = true
+                        )
+                    )
+                } else {
+                    emptyList()
+                }
 
                 hubCategories.forEach { cat ->
                     Surface(
@@ -806,7 +803,9 @@ fun AppSettingsScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
                             .clickable {
-                                if (cat.isExternalNav) {
+                                if (cat.id == 99) {
+                                    onOpenDeveloperSettings()
+                                } else if (cat.isExternalNav) {
                                     onOpenProviders()
                                 } else {
                                     vaultHubSection = cat.id
@@ -1707,7 +1706,7 @@ fun AppSettingsScreen(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // 🔮 TRANSPARENCY & GLASSMORPHISM CONTROLS
+                            // 🔮 TRANSPARENCY & LIQUID GLASS CONTROLS
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1745,34 +1744,120 @@ fun AppSettingsScreen(
                                 )
                             }
 
-                            if (settings.glassmorphismEnabled) {
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // 💧 LIQUID GLASS ENGINE TOGGLE (AndroidLiquidGlass / Backdrop)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f),
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Default.BlurOn, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            if (isEn) "Liquid Glass Interface" else "Интерфейс Liquid Glass",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                        Text(
+                                            if (isEn) "Real-time backdrop blur, lens refraction and specular rim highlights (Android 12+ / 13+)"
+                                            else "Живое размытие фона, преломление линзы и блики граней (Android 12+ / 13+)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = settings.liquidGlassEnabled,
+                                    onCheckedChange = { enabled ->
+                                        onUpdateSettings(
+                                            settings.copy(
+                                                liquidGlassEnabled = enabled,
+                                                glassmorphismEnabled = if (enabled) true else settings.glassmorphismEnabled
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+
+                            if (settings.glassmorphismEnabled || settings.liquidGlassEnabled) {
                                 Spacer(modifier = Modifier.height(12.dp))
 
-                                // ✨ REAL-TIME INTERACTIVE TRANSPARENCY LIVE PREVIEW CARD
+                                // ✨ REAL-TIME INTERACTIVE LIQUID GLASS / TRANSPARENCY LIVE PREVIEW CARD
+                                val previewBackdrop = rememberLayerBackdrop()
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(120.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                listOf(
-                                                    Color(0xFF6366F1),
-                                                    Color(0xFFA855F7),
-                                                    Color(0xFFEC4899),
-                                                    Color(0xFF3B82F6)
-                                                )
-                                            )
-                                        )
-                                        .padding(12.dp),
+                                        .height(136.dp)
+                                        .clip(RoundedCornerShape(16.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
+                                    // Background pattern layer captured by AndroidLiquidGlass
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .then(if (settings.liquidGlassEnabled) Modifier.layerBackdrop(previewBackdrop) else Modifier)
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(
+                                                        Color(0xFF4F46E5),
+                                                        Color(0xFF9333EA),
+                                                        Color(0xFFEC4899),
+                                                        Color(0xFF0EA5E9)
+                                                    )
+                                                )
+                                            )
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(74.dp)
+                                                .align(Alignment.TopStart)
+                                                .offset(x = 18.dp, y = 10.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFFBBF24).copy(alpha = 0.85f))
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(86.dp)
+                                                .align(Alignment.BottomEnd)
+                                                .offset(x = (-14).dp, y = 14.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF22D3EE).copy(alpha = 0.80f))
+                                        )
+                                        Text(
+                                            text = "LIQUID GLASS • 2.0.2 • BLUR & LENS",
+                                            color = Color.White.copy(alpha = 0.65f),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier
+                                                .align(Alignment.TopCenter)
+                                                .padding(top = 8.dp)
+                                        )
+                                    }
+
                                     LiquidGlassSurface(
                                         userSettings = settings,
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(16.dp),
+                                        backdrop = previewBackdrop,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 8.dp)
+                                            .padding(horizontal = 16.dp)
                                     ) {
                                         Row(
                                             modifier = Modifier
@@ -1782,49 +1867,338 @@ fun AppSettingsScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                                Text(if (isEn) "✨ Transparency Preview" else "✨ Предпросмотр прозрачности", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (settings.wallpaperTone == "light") Color.Black else Color.White)
-                                                Text(if (isEn) "Smooth frosted surface with soft borders" else "Плавная матовая подложка с мягкой гранью", fontSize = 10.5.sp, color = if (settings.wallpaperTone == "light") Color(0xFF334155) else Color(0xFFCBD5E1))
+                                                Text(
+                                                    text = if (settings.liquidGlassEnabled) {
+                                                        if (isEn) "💧 Liquid Glass Preview" else "💧 Предпросмотр Liquid Glass"
+                                                    } else {
+                                                        if (isEn) "✨ Transparency Preview" else "✨ Предпросмотр прозрачности"
+                                                    },
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp,
+                                                    color = if (settings.wallpaperTone == "light") Color(0xFF0F172A) else Color.White
+                                                )
+                                                Text(
+                                                    text = if (settings.liquidGlassEnabled) {
+                                                        val frostLabel = when (settings.liquidGlassFrostType) {
+                                                            "clear" -> if (isEn) "Clear" else "Прозрачное"
+                                                            "crystal" -> if (isEn) "Crystal" else "Хрусталь"
+                                                            "smoked" -> if (isEn) "Smoked" else "Дымчатое"
+                                                            else -> if (isEn) "Frosted" else "Матовое"
+                                                        }
+                                                        "$frostLabel • ${(settings.liquidGlassEffectStrength * 100).toInt()}% • ${settings.glassBlurRadius.toInt()}dp"
+                                                    } else {
+                                                        if (isEn) "Smooth translucent surface" else "Плавная полупрозрачная подложка"
+                                                    },
+                                                    fontSize = 10.5.sp,
+                                                    color = if (settings.wallpaperTone == "light") Color(0xFF334155) else Color(0xFFE2E8F0)
+                                                )
                                             }
                                             LiquidGlassPillButton(
-                                                text = if (isEn) "Button Test" else "Тест кнопки",
+                                                text = if (isEn) "Test Pill" else "Кнопка",
                                                 onClick = {},
                                                 userSettings = settings,
+                                                backdrop = previewBackdrop,
                                                 fontSize = 10.5.sp
                                             )
                                         }
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.height(12.dp))
+                                if (settings.liquidGlassEnabled) {
+                                    Spacer(modifier = Modifier.height(12.dp))
 
-                                // Transparency Presets
-                                Text(if (isEn) "Transparency Presets:" else "Пресеты прозрачности:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                Spacer(modifier = Modifier.height(4.dp))
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    val glassPresets = listOf(
-                                        (if (isEn) "Minimal" else "Минимальная") to 0.88f,
-                                        (if (isEn) "Balanced" else "Сбалансированная") to 0.70f,
-                                        (if (isEn) "High" else "Высокая") to 0.50f,
-                                        (if (isEn) "Ultra Translucent" else "Ультрапрозрачность") to 0.30f
+                                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
+                                        Text(
+                                            text = if (isEn) "Note: Android 12+ is required for backdrop blur and Android 13+ for lens refraction. Fallback glass styling is active."
+                                            else "Примечание: для размытия фона нужен Android 12+, а для преломления линзы — Android 13+. На этой версии работает облегчённый режим.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            fontSize = 10.5.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                    } else if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                                        Text(
+                                            text = if (isEn) "Backdrop blur active (Android 12). Lens refraction & chromatic dispersion require Android 13+."
+                                            else "Размытие фона активно (Android 12). Линзовое преломление и дисперсия доступны на Android 13+.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 10.5.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                    }
+
+                                    // Frost Type (Тип матовости)
+                                    Text(
+                                        if (isEn) "Frost Material Type:" else "Тип матовости стекла:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
                                     )
-                                    items(glassPresets.size) { idx ->
-                                        val (name, value) = glassPresets[idx]
-                                        OutlinedButton(
-                                            onClick = {
-                                                onUpdateSettings(settings.copy(glassAlpha = value))
-                                            },
-                                            shape = RoundedCornerShape(8.dp),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                        ) {
-                                            Text(name, fontSize = 10.5.sp)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        val frostOptions = listOf(
+                                            "clear" to (if (isEn) "💧 Clear" else "💧 Прозрачное"),
+                                            "frosted" to (if (isEn) "❄️ Frosted" else "❄️ Матовое"),
+                                            "crystal" to (if (isEn) "💎 Crystal" else "💎 Хрусталь"),
+                                            "smoked" to (if (isEn) "🌫️ Smoked" else "🌫️ Дымчатое")
+                                        )
+                                        items(frostOptions) { (id, label) ->
+                                            FilterChip(
+                                                selected = settings.liquidGlassFrostType == id,
+                                                onClick = { onUpdateSettings(settings.copy(liquidGlassFrostType = id)) },
+                                                label = { Text(label, fontSize = 11.sp) },
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    // Quick Liquid Glass Presets
+                                    Text(
+                                        if (isEn) "Liquid Glass Presets:" else "Пресеты Liquid Glass:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        item {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onUpdateSettings(
+                                                        settings.copy(
+                                                            liquidGlassFrostType = "clear",
+                                                            liquidGlassEffectStrength = 0.80f,
+                                                            glassBlurRadius = 6f,
+                                                            glassAlpha = 0.38f,
+                                                            glassBorderGlow = true,
+                                                            glassSpecularIntensity = 0.90f,
+                                                            liquidGlassChromaticAberration = false
+                                                        )
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(if (isEn) "iOS 26 Clear" else "iOS 26 Чистое", fontSize = 10.5.sp)
+                                            }
+                                        }
+                                        item {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onUpdateSettings(
+                                                        settings.copy(
+                                                            liquidGlassFrostType = "frosted",
+                                                            liquidGlassEffectStrength = 0.65f,
+                                                            glassBlurRadius = 18f,
+                                                            glassAlpha = 0.65f,
+                                                            glassBorderGlow = true,
+                                                            glassSpecularIntensity = 0.75f,
+                                                            liquidGlassChromaticAberration = false
+                                                        )
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(if (isEn) "Frosted Mist" else "Матовый иней", fontSize = 10.5.sp)
+                                            }
+                                        }
+                                        item {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onUpdateSettings(
+                                                        settings.copy(
+                                                            liquidGlassFrostType = "crystal",
+                                                            liquidGlassEffectStrength = 0.95f,
+                                                            glassBlurRadius = 4f,
+                                                            glassAlpha = 0.28f,
+                                                            glassBorderGlow = true,
+                                                            glassSpecularIntensity = 1.0f,
+                                                            liquidGlassChromaticAberration = true
+                                                        )
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(if (isEn) "Crystal Prism" else "Хрустальная призма", fontSize = 10.5.sp)
+                                            }
+                                        }
+                                        item {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onUpdateSettings(
+                                                        settings.copy(
+                                                            liquidGlassFrostType = "smoked",
+                                                            liquidGlassEffectStrength = 0.60f,
+                                                            glassBlurRadius = 22f,
+                                                            glassAlpha = 0.80f,
+                                                            glassBorderGlow = true,
+                                                            glassSpecularIntensity = 0.60f,
+                                                            liquidGlassChromaticAberration = false
+                                                        )
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(if (isEn) "Smoked Velvet" else "Дымчатое стекло", fontSize = 10.5.sp)
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    // Effect Strength Slider (Сила эффекта)
+                                    Text(
+                                        if (isEn) "Effect & Refraction Strength: ${(settings.liquidGlassEffectStrength * 100).toInt()}%"
+                                        else "Сила эффекта и преломления: ${(settings.liquidGlassEffectStrength * 100).toInt()}%",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    Slider(
+                                        value = settings.liquidGlassEffectStrength,
+                                        onValueChange = { onUpdateSettings(settings.copy(liquidGlassEffectStrength = it)) },
+                                        valueRange = 0f..1f
+                                    )
+
+                                    // Blur Radius Slider (Радиус матовости / размытия)
+                                    Text(
+                                        if (isEn) "Frost Blur Radius: ${settings.glassBlurRadius.toInt()} dp"
+                                        else "Радиус размытия (матовость): ${settings.glassBlurRadius.toInt()} dp",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    Slider(
+                                        value = settings.glassBlurRadius,
+                                        onValueChange = { onUpdateSettings(settings.copy(glassBlurRadius = it)) },
+                                        valueRange = 0f..32f
+                                    )
+
+                                    // Border Specular Highlight
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            if (isEn) "Edge Specular Highlight" else "Блик и свечение граней",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Switch(
+                                            checked = settings.glassBorderGlow,
+                                            onCheckedChange = { onUpdateSettings(settings.copy(glassBorderGlow = it)) }
+                                        )
+                                    }
+
+                                    if (settings.glassBorderGlow) {
+                                        Text(
+                                            if (isEn) "Highlight Intensity: ${(settings.glassSpecularIntensity * 100).toInt()}%"
+                                            else "Яркость блика граней: ${(settings.glassSpecularIntensity * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                        Slider(
+                                            value = settings.glassSpecularIntensity,
+                                            onValueChange = { onUpdateSettings(settings.copy(glassSpecularIntensity = it)) },
+                                            valueRange = 0.1f..1f
+                                        )
+                                    }
+
+                                    // Chromatic Aberration
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                            Text(
+                                                if (isEn) "Chromatic Dispersion" else "Хроматическая аберрация",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                if (isEn) "Subtle rainbow prism refraction on edges" else "Лёгкое преломление спектра по краям линзы",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontSize = 10.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = settings.liquidGlassChromaticAberration,
+                                            onCheckedChange = { onUpdateSettings(settings.copy(liquidGlassChromaticAberration = it)) }
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    // Glass Rendering Quality (Auto / Balanced / Max)
+                                    Text(
+                                        if (isEn) "Glass Performance Quality:" else "Производительность стекла:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        if (isEn) "Keeps real blur & refraction while tuning shader cost for your GPU"
+                                        else "Сохраняет настоящее размытие и преломление, снижая нагрузку на GPU",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    val qualityOptions = listOf(
+                                        "auto" to (if (isEn) "Auto" else "Авто"),
+                                        "balanced" to (if (isEn) "Balanced" else "Баланс"),
+                                        "max" to (if (isEn) "Max" else "Макс")
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        qualityOptions.forEach { (id, label) ->
+                                            FilterChip(
+                                                selected = settings.liquidGlassQuality == id,
+                                                onClick = { onUpdateSettings(settings.copy(liquidGlassQuality = id)) },
+                                                label = { Text(label, fontSize = 11.sp, maxLines = 1) },
+                                                modifier = Modifier.weight(1f)
+                                            )
                                         }
                                     }
                                 }
 
                                 Spacer(modifier = Modifier.height(10.dp))
 
+                                if (!settings.liquidGlassEnabled) {
+                                    // Transparency Presets
+                                    Text(if (isEn) "Transparency Presets:" else "Пресеты прозрачности:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        val glassPresets = listOf(
+                                            (if (isEn) "Minimal" else "Минимальная") to 0.88f,
+                                            (if (isEn) "Balanced" else "Сбалансированная") to 0.70f,
+                                            (if (isEn) "High" else "Высокая") to 0.50f,
+                                            (if (isEn) "Ultra Translucent" else "Ультрапрозрачность") to 0.30f
+                                        )
+                                        items(glassPresets.size) { idx ->
+                                            val (name, value) = glassPresets[idx]
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onUpdateSettings(settings.copy(glassAlpha = value))
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(name, fontSize = 10.5.sp)
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                }
+
                                 // Slider: Alpha
-                                Text(if (isEn) "Transparency level: ${(settings.glassAlpha * 100).toInt()}%" else "Степень прозрачности: ${(settings.glassAlpha * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    if (isEn) "Surface Density / Opacity: ${(settings.glassAlpha * 100).toInt()}%"
+                                    else "Плотность подложки стекла: ${(settings.glassAlpha * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                                 Slider(
                                     value = settings.glassAlpha,
                                     onValueChange = { onUpdateSettings(settings.copy(glassAlpha = it)) },
@@ -1832,7 +2206,7 @@ fun AppSettingsScreen(
                                 )
 
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text(if (isEn) "Glass Background Tone:" else "Тон подложки прозрачности:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                Text(if (isEn) "Glass Background Tone:" else "Тон подложки стекла:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     FilterChip(
@@ -1944,7 +2318,7 @@ fun AppSettingsScreen(
                                                 color = MaterialTheme.colorScheme.primary
                                             )
                                             Text(
-                                                text = if (isEn) "13 palette styles, gallery backgrounds and live video wallpapers" else "13 стилей палитры, фоны из галереи и живые видео-обои",
+                                                text = if (isEn) "10 background tones, gallery images and live video wallpapers" else "10 оттенков фона, фоны из галереи и живые видео-обои",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -1961,31 +2335,16 @@ fun AppSettingsScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 rowThemes.forEach { themeOption ->
-                                                    val isSelected = settings.themeMode == themeOption.id
-                                                    val themeName = if (isEn) {
-                                                        when (themeOption.id) {
-                                                            "dark" -> "Dark (Classic)"
-                                                            "cyberpunk" -> "Cyberpunk Neon 2077"
-                                                            "sakura" -> "Sakura Gradient"
-                                                            "ocean" -> "Ocean Abyss"
-                                                            "sunset" -> "Warm Sunset"
-                                                            "amber" -> "Imperial Gold"
-                                                            "purple" -> "Purple Neon"
-                                                            "oled" -> "OLED Pure Black"
-                                                            "gruvbox" -> "Gruvbox (Retro)"
-                                                            "nord" -> "Nord (Arctic)"
-                                                            "forest" -> "Emerald Forest"
-                                                            "crimson" -> "Wine Velvet"
-                                                            "light" -> "Light"
-                                                            else -> themeOption.name
-                                                        }
-                                                    } else themeOption.name
+                                                    val isSelected = settings.themeMode == themeOption.id ||
+                                                        (themeOption.id == "graphite" && (settings.themeMode == "dark" || settings.themeMode == "system"))
+                                                    val themeTitle = themeOption.name
+                                                    val themeNote = if (isEn) themeOption.noteEn else themeOption.noteRu
                                                     Surface(
                                                         shape = RoundedCornerShape(12.dp),
                                                         color = themeOption.previewSurface,
                                                         border = BorderStroke(
                                                             width = if (isSelected) 2.5.dp else 1.dp,
-                                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
                                                         ),
                                                         modifier = Modifier
                                                             .weight(1f)
@@ -1999,21 +2358,42 @@ fun AppSettingsScreen(
                                                         ) {
                                                             Box(
                                                                 modifier = Modifier
-                                                                    .size(24.dp)
+                                                                    .size(26.dp)
                                                                     .clip(CircleShape)
                                                                     .background(themeOption.previewBg)
-                                                                    .border(2.dp, themeOption.previewAccent, CircleShape)
-                                                            )
+                                                                    .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(11.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(themeOption.previewSurface)
+                                                                )
+                                                            }
                                                             Spacer(modifier = Modifier.width(8.dp))
-                                                            Text(
-                                                                text = themeName,
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                                color = if (themeOption.isDark) Color(0xFFEEEEEE) else Color(0xFF222222),
-                                                                maxLines = 1,
-                                                                modifier = Modifier.weight(1f)
-                                                            )
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = themeTitle,
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                                    color = Color(0xFFF4F4F5),
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                                if (themeNote.isNotBlank()) {
+                                                                    Text(
+                                                                        text = themeNote,
+                                                                        fontSize = 10.sp,
+                                                                        lineHeight = 12.sp,
+                                                                        color = Color(0xFFA1A1AA),
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
+                                                            }
                                                             if (isSelected) {
+                                                                Spacer(modifier = Modifier.width(4.dp))
                                                                 Icon(
                                                                     imageVector = Icons.Default.CheckCircle,
                                                                     contentDescription = null,
@@ -2062,32 +2442,48 @@ fun AppSettingsScreen(
 
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                // Beautiful grid of color circles with names
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    AccentPresets.chunked(4).forEach { rowPresets ->
+                                val selectedPreset = AccentPresetDetails.find { it.colorLong == settings.accentColorLong }
+                                if (selectedPreset != null) {
+                                    Text(
+                                        text = "${selectedPreset.name} · ${if (isEn) selectedPreset.noteEn else selectedPreset.noteRu}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
+                                }
+
+                                // 10 clean accent swatches in 2 symmetrical rows of 5
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    AccentPresetDetails.chunked(5).forEach { rowPresets ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            rowPresets.forEach { (name, colorValue) ->
-                                                val isSelected = settings.accentColorLong == colorValue
-                                                val localizedName = localizeAccentName(name, isEn)
+                                            rowPresets.forEach { preset ->
+                                                val isSelected = settings.accentColorLong == preset.colorLong
+                                                val localizedName = localizeAccentName(preset.name, isEn)
+                                                val swatchColor = Color(preset.colorLong)
+                                                val checkTint = if (swatchColor.red * 0.299 + swatchColor.green * 0.587 + swatchColor.blue * 0.114 > 0.55) {
+                                                    Color(preset.buttonTextLong)
+                                                } else {
+                                                    Color.White
+                                                }
                                                 Column(
                                                     horizontalAlignment = Alignment.CenterHorizontally,
                                                     modifier = Modifier
-                                                        .width(76.dp)
+                                                        .weight(1f)
                                                         .clip(RoundedCornerShape(12.dp))
-                                                        .clickable { onUpdateSettings(settings.copy(accentColorLong = colorValue)) }
+                                                        .clickable { onUpdateSettings(settings.copy(accentColorLong = preset.colorLong)) }
                                                         .padding(vertical = 4.dp)
                                                 ) {
                                                     Box(
                                                         modifier = Modifier
                                                             .size(38.dp)
                                                             .clip(CircleShape)
-                                                            .background(Color(colorValue))
+                                                            .background(swatchColor)
                                                             .then(
                                                                 if (isSelected) Modifier.border(
-                                                                    BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface),
+                                                                    BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface),
                                                                     CircleShape
                                                                 ) else Modifier
                                                             ),
@@ -2097,8 +2493,8 @@ fun AppSettingsScreen(
                                                             Icon(
                                                                 imageVector = Icons.Default.Check,
                                                                 contentDescription = null,
-                                                                tint = if (Color(colorValue).red * 0.299 + Color(colorValue).green * 0.587 + Color(colorValue).blue * 0.114 > 0.6) Color.Black else Color.White,
-                                                                modifier = Modifier.size(20.dp)
+                                                                tint = checkTint,
+                                                                modifier = Modifier.size(19.dp)
                                                             )
                                                         }
                                                     }
@@ -2108,14 +2504,15 @@ fun AppSettingsScreen(
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontSize = 10.sp,
                                                         maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                                         color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                                     )
                                                 }
                                             }
-                                            if (rowPresets.size < 4) {
-                                                repeat(4 - rowPresets.size) {
-                                                    Spacer(modifier = Modifier.width(76.dp))
+                                            if (rowPresets.size < 5) {
+                                                repeat(5 - rowPresets.size) {
+                                                    Spacer(modifier = Modifier.weight(1f))
                                                 }
                                             }
                                         }
@@ -3134,6 +3531,30 @@ fun AppSettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FilterChip(
+                                selected = settings.liquidGlassEnabled,
+                                onClick = {
+                                    val next = !settings.liquidGlassEnabled
+                                    onUpdateSettings(
+                                        settings.copy(
+                                            liquidGlassEnabled = next,
+                                            glassmorphismEnabled = if (next) true else settings.glassmorphismEnabled
+                                        )
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = if (isEn) "💧 Liquid Glass Surface Mode (AndroidLiquidGlass)" else "💧 Режим Liquid Glass (AndroidLiquidGlass)",
+                                        fontSize = 12.sp
+                                    )
+                                },
+                                leadingIcon = if (settings.liquidGlassEnabled) {
+                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                modifier = Modifier.fillMaxWidth()
+                            )
 
                             if (settings.controlStyle == "material3") {
                                 Spacer(modifier = Modifier.height(14.dp))
@@ -4392,23 +4813,6 @@ fun AppSettingsScreen(
                             }
                         }
 
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(if (isEn) "Internal Reasoning Debug (<thought>)" else "Отладка внутреннего рассуждения", fontWeight = FontWeight.Bold)
-                                    Text(if (isEn) "Display hidden thought tags <thought> below responses" else "Отображать теги скрытых мыслей <thought> под репликами", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Switch(
-                                    checked = settings.showInternalReasoningDebug,
-                                    onCheckedChange = { onUpdateSettings(settings.copy(showInternalReasoningDebug = it)) }
-                                )
-                            }
-                        }
-
                         item(key = "section_behavior") {
                             Text(
                                 text = if (isEn) "⚡ Behavior" else "⚡ Поведение",
@@ -5131,6 +5535,24 @@ fun AppSettingsScreen(
                             }
                         }
 
+                        if (settings.developerSettingsUnlocked) {
+                            item {
+                                OutlinedButton(
+                                    onClick = onOpenDeveloperSettings,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f))
+                                ) {
+                                    Icon(Icons.Default.Code, contentDescription = null, tint = Color(0xFF10B981))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (isEn) "Developer Settings" else "Настройки разработчика",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
                         // Telegram Channel Card
                         item {
                             Surface(
@@ -5348,6 +5770,18 @@ fun AppSettingsScreen(
                                 }
                             }
                         }
+                    }
+                }
+
+                // 7. Аккаунт (Account)
+                if (!ultraLazyCategoryMode || (isVaultHub && vaultHubSection == 7) || (!isVaultHub && selectedCategoryTab == 7)) {
+                    item(key = "section_account") {
+                        AccountSettingsSection(
+                            settings = settings,
+                            onUpdateSettings = onUpdateSettings,
+                            isEn = isEn,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
                     }
                 }
             }

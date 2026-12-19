@@ -16,8 +16,8 @@ data class CustomChatFolder(
 )
 
 data class UserSettings(
-    val themeMode: String = "dark", // "dark", "light", "system"
-    val accentColorLong: Long = 0xFFD0BCFFL, // Sophisticated Lavender
+    val themeMode: String = "graphite", // "graphite", "ocean", "forest", ...
+    val accentColorLong: Long = 0xFFDDD6FEL, // lavender
     val chatWallpaperPreset: String = "pattern_chat_icons", // "none", "pattern_chat_icons", "pattern_stars_constellation", "pattern_geometric_mesh", "pattern_aurora_gradient", "custom"
     val customWallpaperUri: String = "",
     val customWallpapersJson: String = "[]",
@@ -87,6 +87,11 @@ data class UserSettings(
     val glassAlpha: Float = 0.75f, // Прозрачность стекла
     val glassBorderGlow: Boolean = true, // Блик и свечение граней стекла в стиле iOS 26
     val glassSpecularIntensity: Float = 0.8f, // Интенсивность глянцевых бликов
+    val liquidGlassEnabled: Boolean = false, // Переключение интерфейса на Liquid Glass (AndroidLiquidGlass)
+    val liquidGlassFrostType: String = "frosted", // "clear", "frosted", "crystal", "smoked"
+    val liquidGlassEffectStrength: Float = 0.7f, // Сила эффекта преломления/жидкости (0.0 - 1.0)
+    val liquidGlassChromaticAberration: Boolean = false, // Хроматическая дисперсия по краям линзы
+    val liquidGlassQuality: String = "auto", // "auto", "balanced", "max"
     val appThemeBackgroundPreset: String = "dark_space", // "dark_space", "cyberpunk_neon", "sakura_gradient", "deep_ocean", "oled_black", "warm_sunset", "custom"
     val appCustomBackgroundUri: String = "",
     val appCustomBackgroundAlpha: Float = 0.15f,
@@ -136,7 +141,24 @@ data class UserSettings(
     val ragTopK: Int = 3,
     val customContextLimit: Int = 0, // 0 = Auto by model, else manual token limit
     val iconPack: String = "vector", // "vector", "system", "twemoji"
-    val appIconStyle: String = "classic" // "classic" (Default original glowing U) or "new" (bi-file-earmark-x on white)
+    val appIconStyle: String = "classic", // "classic" (Default original glowing U) or "new" (bi-file-earmark-x on white)
+    val developerSettingsUnlocked: Boolean = false,
+    val githubOAuthClientId: String = "",
+    val githubAccessToken: String = "",
+    val githubUsername: String = "",
+    val githubAvatarUrl: String = "",
+    val githubRepoWriteAccess: Boolean = false,
+    val globalRagDebugEnabled: Boolean = false,
+    val githubTargetOwner: String = "bad-kn1fe-cmd",
+    val githubTargetRepo: String = "box-of-untitledAI",
+    val githubTargetBranch: String = "",
+    val accountUid: String = "",
+    val accountEmail: String = "",
+    val accountDisplayName: String = "",
+    val accountAvatarPath: String = "",
+    val accountLastSyncAt: Long = 0L,
+    val accountAutoSyncEnabled: Boolean = true,
+    val yearWrap2026Watched: Boolean = false
 ) {
     fun getEffectiveContextLimit(modelName: String): Int {
         if (customContextLimit > 0) return customContextLimit
@@ -369,6 +391,11 @@ val KEY_CHAT_INTERFACE_THEME = stringPreferencesKey("chat_interface_theme")
         val KEY_GLASS_ALPHA = floatPreferencesKey("glass_alpha")
         val KEY_GLASS_BORDER_GLOW = booleanPreferencesKey("glass_border_glow")
         val KEY_GLASS_SPECULAR_INTENSITY = floatPreferencesKey("glass_specular_intensity")
+        val KEY_LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
+        val KEY_LIQUID_GLASS_FROST_TYPE = stringPreferencesKey("liquid_glass_frost_type")
+        val KEY_LIQUID_GLASS_EFFECT_STRENGTH = floatPreferencesKey("liquid_glass_effect_strength")
+        val KEY_LIQUID_GLASS_CHROMATIC_ABERRATION = booleanPreferencesKey("liquid_glass_chromatic_aberration")
+        val KEY_LIQUID_GLASS_QUALITY = stringPreferencesKey("liquid_glass_quality")
         val KEY_APP_THEME_BG_PRESET = stringPreferencesKey("app_theme_bg_preset")
         val KEY_APP_CUSTOM_BG_URI = stringPreferencesKey("app_custom_bg_uri")
         val KEY_APP_CUSTOM_BG_ALPHA = floatPreferencesKey("app_custom_bg_alpha")
@@ -420,12 +447,29 @@ val KEY_CHAT_INTERFACE_THEME = stringPreferencesKey("chat_interface_theme")
         val KEY_CUSTOM_CONTEXT_LIMIT = intPreferencesKey("custom_context_limit")
         val KEY_ICON_PACK = stringPreferencesKey("icon_pack")
         val KEY_APP_ICON_STYLE = stringPreferencesKey("app_icon_style")
+        val KEY_DEV_SETTINGS_UNLOCKED = booleanPreferencesKey("dev_settings_unlocked")
+        val KEY_GITHUB_OAUTH_CLIENT_ID = stringPreferencesKey("github_oauth_client_id")
+        val KEY_GITHUB_ACCESS_TOKEN = stringPreferencesKey("github_access_token")
+        val KEY_GITHUB_USERNAME = stringPreferencesKey("github_username")
+        val KEY_GITHUB_AVATAR_URL = stringPreferencesKey("github_avatar_url")
+        val KEY_GITHUB_REPO_WRITE_ACCESS = booleanPreferencesKey("github_repo_write_access")
+        val KEY_GLOBAL_RAG_DEBUG_ENABLED = booleanPreferencesKey("global_rag_debug_enabled")
+        val KEY_GITHUB_TARGET_OWNER = stringPreferencesKey("github_target_owner")
+        val KEY_GITHUB_TARGET_REPO = stringPreferencesKey("github_target_repo")
+        val KEY_GITHUB_TARGET_BRANCH = stringPreferencesKey("github_target_branch")
+        val KEY_ACCOUNT_UID = stringPreferencesKey("account_uid")
+        val KEY_ACCOUNT_EMAIL = stringPreferencesKey("account_email")
+        val KEY_ACCOUNT_DISPLAY_NAME = stringPreferencesKey("account_display_name")
+        val KEY_ACCOUNT_AVATAR_PATH = stringPreferencesKey("account_avatar_path")
+        val KEY_ACCOUNT_LAST_SYNC_AT = longPreferencesKey("account_last_sync_at")
+        val KEY_ACCOUNT_AUTO_SYNC_ENABLED = booleanPreferencesKey("account_auto_sync_enabled")
+        val KEY_YEAR_WRAP_2026_WATCHED = booleanPreferencesKey("year_wrap_2026_watched")
     }
 
     val userSettingsFlow: Flow<UserSettings> = context.dataStore.data.map { pref ->
         UserSettings(
-            themeMode = pref[KEY_THEME] ?: "dark",
-            accentColorLong = pref[KEY_ACCENT_COLOR] ?: 0xFFD0BCFFL,
+            themeMode = pref[KEY_THEME] ?: "graphite",
+            accentColorLong = pref[KEY_ACCENT_COLOR] ?: 0xFFDDD6FEL,
             chatWallpaperPreset = pref[KEY_WALLPAPER_PRESET] ?: "pattern_chat_icons",
             customWallpaperUri = pref[KEY_CUSTOM_WALLPAPER_URI] ?: "",
             customWallpapersJson = pref[KEY_CUSTOM_WALLPAPERS_JSON] ?: "[]",
@@ -495,6 +539,11 @@ val KEY_CHAT_INTERFACE_THEME = stringPreferencesKey("chat_interface_theme")
             glassAlpha = pref[KEY_GLASS_ALPHA] ?: 0.75f,
             glassBorderGlow = pref[KEY_GLASS_BORDER_GLOW] ?: true,
             glassSpecularIntensity = pref[KEY_GLASS_SPECULAR_INTENSITY] ?: 0.8f,
+            liquidGlassEnabled = pref[KEY_LIQUID_GLASS_ENABLED] ?: false,
+            liquidGlassFrostType = pref[KEY_LIQUID_GLASS_FROST_TYPE] ?: "frosted",
+            liquidGlassEffectStrength = (pref[KEY_LIQUID_GLASS_EFFECT_STRENGTH] ?: 0.7f).coerceIn(0f, 1f),
+            liquidGlassChromaticAberration = pref[KEY_LIQUID_GLASS_CHROMATIC_ABERRATION] ?: false,
+            liquidGlassQuality = pref[KEY_LIQUID_GLASS_QUALITY] ?: "auto",
             appThemeBackgroundPreset = pref[KEY_APP_THEME_BG_PRESET] ?: "dark_space",
             appCustomBackgroundUri = pref[KEY_APP_CUSTOM_BG_URI] ?: "",
             appCustomBackgroundAlpha = pref[KEY_APP_CUSTOM_BG_ALPHA] ?: 0.15f,
@@ -544,7 +593,24 @@ val KEY_CHAT_INTERFACE_THEME = stringPreferencesKey("chat_interface_theme")
             ragTopK = pref[KEY_RAG_TOP_K] ?: 3,
             customContextLimit = pref[KEY_CUSTOM_CONTEXT_LIMIT] ?: 0,
             iconPack = pref[KEY_ICON_PACK] ?: "vector",
-            appIconStyle = pref[KEY_APP_ICON_STYLE] ?: "classic"
+            appIconStyle = pref[KEY_APP_ICON_STYLE] ?: "classic",
+            developerSettingsUnlocked = pref[KEY_DEV_SETTINGS_UNLOCKED] ?: false,
+            githubOAuthClientId = pref[KEY_GITHUB_OAUTH_CLIENT_ID] ?: "",
+            githubAccessToken = pref[KEY_GITHUB_ACCESS_TOKEN] ?: "",
+            githubUsername = pref[KEY_GITHUB_USERNAME] ?: "",
+            githubAvatarUrl = pref[KEY_GITHUB_AVATAR_URL] ?: "",
+            githubRepoWriteAccess = pref[KEY_GITHUB_REPO_WRITE_ACCESS] ?: false,
+            globalRagDebugEnabled = pref[KEY_GLOBAL_RAG_DEBUG_ENABLED] ?: false,
+            githubTargetOwner = (pref[KEY_GITHUB_TARGET_OWNER] ?: "bad-kn1fe-cmd").ifBlank { "bad-kn1fe-cmd" },
+            githubTargetRepo = (pref[KEY_GITHUB_TARGET_REPO] ?: "box-of-untitledAI").ifBlank { "box-of-untitledAI" },
+            githubTargetBranch = pref[KEY_GITHUB_TARGET_BRANCH] ?: "",
+            accountUid = pref[KEY_ACCOUNT_UID] ?: "",
+            accountEmail = pref[KEY_ACCOUNT_EMAIL] ?: "",
+            accountDisplayName = pref[KEY_ACCOUNT_DISPLAY_NAME] ?: "",
+            accountAvatarPath = pref[KEY_ACCOUNT_AVATAR_PATH] ?: "",
+            accountLastSyncAt = pref[KEY_ACCOUNT_LAST_SYNC_AT] ?: 0L,
+            accountAutoSyncEnabled = pref[KEY_ACCOUNT_AUTO_SYNC_ENABLED] ?: true,
+            yearWrap2026Watched = pref[KEY_YEAR_WRAP_2026_WATCHED] ?: false
         )
     }
 
@@ -622,6 +688,11 @@ val KEY_CHAT_INTERFACE_THEME = stringPreferencesKey("chat_interface_theme")
             pref[KEY_GLASS_ALPHA] = settings.glassAlpha
             pref[KEY_GLASS_BORDER_GLOW] = settings.glassBorderGlow
             pref[KEY_GLASS_SPECULAR_INTENSITY] = settings.glassSpecularIntensity
+            pref[KEY_LIQUID_GLASS_ENABLED] = settings.liquidGlassEnabled
+            pref[KEY_LIQUID_GLASS_FROST_TYPE] = settings.liquidGlassFrostType
+            pref[KEY_LIQUID_GLASS_EFFECT_STRENGTH] = settings.liquidGlassEffectStrength.coerceIn(0f, 1f)
+            pref[KEY_LIQUID_GLASS_CHROMATIC_ABERRATION] = settings.liquidGlassChromaticAberration
+            pref[KEY_LIQUID_GLASS_QUALITY] = settings.liquidGlassQuality
             pref[KEY_APP_THEME_BG_PRESET] = settings.appThemeBackgroundPreset
             pref[KEY_APP_CUSTOM_BG_URI] = settings.appCustomBackgroundUri
             pref[KEY_APP_CUSTOM_BG_ALPHA] = settings.appCustomBackgroundAlpha
@@ -672,6 +743,23 @@ val KEY_CHAT_INTERFACE_THEME = stringPreferencesKey("chat_interface_theme")
             pref[KEY_CUSTOM_CONTEXT_LIMIT] = settings.customContextLimit
             pref[KEY_ICON_PACK] = settings.iconPack
             pref[KEY_APP_ICON_STYLE] = settings.appIconStyle
+            pref[KEY_DEV_SETTINGS_UNLOCKED] = settings.developerSettingsUnlocked
+            pref[KEY_GITHUB_OAUTH_CLIENT_ID] = settings.githubOAuthClientId
+            pref[KEY_GITHUB_ACCESS_TOKEN] = settings.githubAccessToken
+            pref[KEY_GITHUB_USERNAME] = settings.githubUsername
+            pref[KEY_GITHUB_AVATAR_URL] = settings.githubAvatarUrl
+            pref[KEY_GITHUB_REPO_WRITE_ACCESS] = settings.githubRepoWriteAccess
+            pref[KEY_GLOBAL_RAG_DEBUG_ENABLED] = settings.globalRagDebugEnabled
+            pref[KEY_GITHUB_TARGET_OWNER] = settings.githubTargetOwner.ifBlank { "bad-kn1fe-cmd" }
+            pref[KEY_GITHUB_TARGET_REPO] = settings.githubTargetRepo.ifBlank { "box-of-untitledAI" }
+            pref[KEY_GITHUB_TARGET_BRANCH] = settings.githubTargetBranch
+            pref[KEY_ACCOUNT_UID] = settings.accountUid
+            pref[KEY_ACCOUNT_EMAIL] = settings.accountEmail
+            pref[KEY_ACCOUNT_DISPLAY_NAME] = settings.accountDisplayName
+            pref[KEY_ACCOUNT_AVATAR_PATH] = settings.accountAvatarPath
+            pref[KEY_ACCOUNT_LAST_SYNC_AT] = settings.accountLastSyncAt
+            pref[KEY_ACCOUNT_AUTO_SYNC_ENABLED] = settings.accountAutoSyncEnabled
+            pref[KEY_YEAR_WRAP_2026_WATCHED] = settings.yearWrap2026Watched
             if (settings.defaultTextProviderId != null) {
                 pref[KEY_DEFAULT_TEXT_PROVIDER_ID] = settings.defaultTextProviderId
             } else {

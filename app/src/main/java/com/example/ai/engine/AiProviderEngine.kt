@@ -4,6 +4,7 @@ import com.example.data.local.entity.AiProviderProfileEntity
 import com.example.data.local.entity.MessageEntity
 import com.example.data.model.CivitaiModelItem
 import com.example.data.model.CivitaiVersionItem
+import com.example.ai.debug.DevTestOverrides
 import com.example.ai.debug.GeminiDebugLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -41,6 +42,19 @@ object AiProviderEngine {
         }
         .build()
 
+    private fun effectiveHttpClient(): OkHttpClient {
+        val overrideSec = DevTestOverrides.state.value.overrideTimeoutSeconds
+        return if (overrideSec != null && overrideSec > 0) {
+            httpClient.newBuilder()
+                .connectTimeout(overrideSec.toLong(), TimeUnit.SECONDS)
+                .readTimeout(overrideSec.toLong(), TimeUnit.SECONDS)
+                .writeTimeout(overrideSec.toLong(), TimeUnit.SECONDS)
+                .build()
+        } else {
+            httpClient
+        }
+    }
+
     private fun appendReactionFeedback(text: String, reaction: String?): String {
         if (reaction.isNullOrBlank()) return text
         val signal = com.example.util.MessageReactionHelper.getReactionSignal(reaction) ?: return text
@@ -57,6 +71,60 @@ object AiProviderEngine {
         overrideMaxTokens: Int? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
+            val overrides = DevTestOverrides.state.value
+            val effectiveStream = if (overrides.forceDisableStreaming) null else onTokenStream
+
+            if (overrides.simulatedErrorType != null) {
+                val simType = overrides.simulatedErrorType
+                val reqId = GeminiDebugLogger.nextRequestId("SIM")
+                val previewPayload = JSONObject().apply {
+                    put("simulated_override", simType)
+                    put("provider", profile.providerType)
+                    put("model", profile.model)
+                    put("system_prompt", systemPrompt)
+                    put("messages_count", recentMessages.size)
+                }.toString(2)
+                GeminiDebugLogger.startSession(
+                    requestId = reqId,
+                    model = profile.model,
+                    isStreaming = effectiveStream != null,
+                    providerType = "${profile.providerType} (SIM)",
+                    endpointUrl = profile.baseUrl,
+                    requestPayloadJson = previewPayload
+                )
+                return@withContext when (simType) {
+                    "HTTP_429" -> {
+                        val ex = IOException("[DEV OVERRIDE] Simulated HTTP 429 Too Many Requests")
+                        GeminiDebugLogger.recordFailure(reqId, ex.message!!, isTimeout = false, emptyReason = null, exception = ex)
+                        Result.failure(ex)
+                    }
+                    "HTTP_500" -> {
+                        val ex = IOException("[DEV OVERRIDE] Simulated HTTP 500 Internal Server Error")
+                        GeminiDebugLogger.recordFailure(reqId, ex.message!!, isTimeout = false, emptyReason = null, exception = ex)
+                        Result.failure(ex)
+                    }
+                    "TIMEOUT" -> {
+                        val ex = java.net.SocketTimeoutException("[DEV OVERRIDE] Simulated SocketTimeoutException")
+                        GeminiDebugLogger.recordFailure(reqId, ex.message!!, isTimeout = true, emptyReason = null, exception = ex)
+                        Result.failure(ex)
+                    }
+                    "EMPTY_RESPONSE" -> {
+                        val ex = IOException("[DEV OVERRIDE] Simulated Empty API Response")
+                        GeminiDebugLogger.recordFailure(reqId, ex.message!!, isTimeout = false, emptyReason = "DEV_OVERRIDE_EMPTY", exception = ex)
+                        Result.failure(ex)
+                    }
+                    "MOCK_OK" -> {
+                        val mockText = overrides.mockResponseText.ifBlank { "[DEV MOCK] OK" }
+                        if (effectiveStream != null) {
+                            withContext(Dispatchers.Main) { effectiveStream(mockText) }
+                        }
+                        GeminiDebugLogger.recordSuccess(reqId, mockText)
+                        Result.success(mockText)
+                    }
+                    else -> Result.failure(IOException("Unknown simulated error: $simType"))
+                }
+            }
+
             if (profile.apiKey.isBlank() && profile.providerType != "CUSTOM") {
                 return@withContext Result.failure(
                     IllegalStateException("API-ключ для провайдера \"${profile.name}\" не заполнен. Перейдите в Настройки -> AI-провайдеры и введите ваш ключ.")
@@ -64,12 +132,12 @@ object AiProviderEngine {
             }
 
             when (profile.providerType.uppercase()) {
-                "OPENROUTER" -> callOpenRouterOrOpenAi(profile, systemPrompt, recentMessages, isRouters = true, openRouterFallbackModels = openRouterFallbackModels, onTokenStream = onTokenStream, overrideMaxTokens = overrideMaxTokens)
-                "ANTHROPIC" -> callAnthropic(profile, systemPrompt, recentMessages, onTokenStream = onTokenStream, overrideMaxTokens = overrideMaxTokens)
-                "GEMINI" -> callGemini(profile, systemPrompt, recentMessages, geminiSafetyThreshold = geminiSafetyThreshold, onTokenStream = onTokenStream, overrideMaxTokens = overrideMaxTokens)
+                "OPENROUTER" -> callOpenRouterOrOpenAi(profile, systemPrompt, recentMessages, isRouters = true, openRouterFallbackModels = openRouterFallbackModels, onTokenStream = effectiveStream, overrideMaxTokens = overrideMaxTokens)
+                "ANTHROPIC" -> callAnthropic(profile, systemPrompt, recentMessages, onTokenStream = effectiveStream, overrideMaxTokens = overrideMaxTokens)
+                "GEMINI" -> callGemini(profile, systemPrompt, recentMessages, geminiSafetyThreshold = geminiSafetyThreshold, onTokenStream = effectiveStream, overrideMaxTokens = overrideMaxTokens)
                 "CEREBRAS", "GROK", "XAI", "GROQ", "SAMBANOVA", "DEEPSEEK", "TOGETHER", "MISTRAL", "FIREWORKS", "PERPLEXITY", "OPENAI", "CUSTOM" ->
-                    callOpenRouterOrOpenAi(profile, systemPrompt, recentMessages, isRouters = false, openRouterFallbackModels = openRouterFallbackModels, onTokenStream = onTokenStream, overrideMaxTokens = overrideMaxTokens)
-                else -> callOpenRouterOrOpenAi(profile, systemPrompt, recentMessages, isRouters = false, openRouterFallbackModels = openRouterFallbackModels, onTokenStream = onTokenStream, overrideMaxTokens = overrideMaxTokens)
+                    callOpenRouterOrOpenAi(profile, systemPrompt, recentMessages, isRouters = false, openRouterFallbackModels = openRouterFallbackModels, onTokenStream = effectiveStream, overrideMaxTokens = overrideMaxTokens)
+                else -> callOpenRouterOrOpenAi(profile, systemPrompt, recentMessages, isRouters = false, openRouterFallbackModels = openRouterFallbackModels, onTokenStream = effectiveStream, overrideMaxTokens = overrideMaxTokens)
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -257,6 +325,17 @@ object AiProviderEngine {
                         isStream = onTokenStream != null
                     )
 
+                    val payloadPreview = bodyJson.toString(2)
+                    val requestId = GeminiDebugLogger.nextRequestId(profile.providerType)
+                    GeminiDebugLogger.startSession(
+                        requestId = requestId,
+                        model = modelToUse,
+                        isStreaming = onTokenStream != null,
+                        providerType = profile.providerType.uppercase(),
+                        endpointUrl = url,
+                        requestPayloadJson = payloadPreview
+                    )
+
                     val requestBuilder = Request.Builder()
                         .url(url)
                         .post(bodyJson.toString().toRequestBody(jsonMediaType))
@@ -273,10 +352,12 @@ object AiProviderEngine {
                     }
                     applyExtraHeaders(requestBuilder, profile.extraHeadersJson)
 
-                    val response = httpClient.newCall(requestBuilder.build()).execute()
+                    val response = effectiveHttpClient().newCall(requestBuilder.build()).execute()
+                    GeminiDebugLogger.recordResponseStart(requestId, response.code, response.headers)
 
                     if (!response.isSuccessful) {
                         val responseBody = response.body?.string() ?: ""
+                        GeminiDebugLogger.recordRawResponse(requestId, responseBody)
                         val parsedMessage = try {
                             val errorJson = JSONObject(responseBody)
                             val errorObj = errorJson.optJSONObject("error")
@@ -318,16 +399,19 @@ object AiProviderEngine {
                                     "Ошибка авторизации [${response.code}]: $parsedMessage. Проверьте API-ключ провайдера ${profile.name} в Настройках -> AI-провайдеры."
                                 }
                             }
+                            GeminiDebugLogger.recordFailure(requestId, detailedMsg, false, null, IOException(detailedMsg))
                             return Result.failure(IOException(detailedMsg))
                         }
 
                         if (isRouters && (response.code == 429 || responseBody.contains("rate limit", ignoreCase = true) || responseBody.contains("free-models-per-day", ignoreCase = true) || responseBody.contains("quota", ignoreCase = true))) {
                             lastErrorMsg = "Лимит модели $modelToUse (429). Пробуем следующую модель из списка..."
+                            GeminiDebugLogger.recordFailure(requestId, lastErrorMsg, false, null, null)
                             delay(600)
                             continue
                         }
 
                         lastErrorMsg = "Ошибка API [${response.code}]: $parsedMessage"
+                        GeminiDebugLogger.recordFailure(requestId, lastErrorMsg, false, null, null)
                         if (response.code in 500..599) {
                             delay(800)
                             continue
@@ -337,8 +421,12 @@ object AiProviderEngine {
 
                     if (onTokenStream != null) {
                         val streamedText = StringBuilder()
-                        val responseBody = response.body ?: return Result.failure(IOException("Пустой ответ от сервера"))
+                        val responseBody = response.body ?: run {
+                            GeminiDebugLogger.recordFailure(requestId, "Пустой ответ от сервера", false, "NULL_BODY", null)
+                            return Result.failure(IOException("Пустой ответ от сервера"))
+                        }
                         val source = responseBody.source()
+                        var chunkIdx = 0
 
                         while (!source.exhausted()) {
                             val line = source.readUtf8Line() ?: break
@@ -349,14 +437,34 @@ object AiProviderEngine {
                                 if (dataContent.isEmpty()) continue
                                 try {
                                     val chunk = JSONObject(dataContent)
+                                    val usageObj = chunk.optJSONObject("usage")
+                                    val pTok = usageObj?.optInt("prompt_tokens")?.takeIf { it > 0 }
+                                    val cTok = usageObj?.optInt("completion_tokens")?.takeIf { it > 0 }
+                                    val tTok = usageObj?.optInt("total_tokens")?.takeIf { it > 0 }
                                     val choices = chunk.optJSONArray("choices")
                                     if (choices != null && choices.length() > 0) {
                                         val first = choices.getJSONObject(0)
+                                        val finishReason = first.optString("finish_reason").takeIf { it.isNotBlank() && it != "null" }
                                         val delta = first.optJSONObject("delta")
                                         val piece = delta?.optString("content")?.takeIf { it.isNotEmpty() }
                                             ?: delta?.optString("text")?.takeIf { it.isNotEmpty() }
                                             ?: (if (profile.thinkingMode != "disabled") delta?.optString("reasoning_content")?.takeIf { it.isNotEmpty() } else null)
                                             ?: first.optString("text", "")
+                                        if (piece.isNotEmpty() || finishReason != null || tTok != null) {
+                                            chunkIdx++
+                                            GeminiDebugLogger.recordChunk(
+                                                requestId = requestId,
+                                                chunkIndex = chunkIdx,
+                                                byteSize = dataContent.toByteArray().size,
+                                                textPiece = piece,
+                                                finishReason = finishReason,
+                                                promptTokens = pTok,
+                                                candidatesTokens = cTok,
+                                                totalTokens = tTok,
+                                                usageMetadataStr = usageObj?.toString(),
+                                                rawSnippet = dataContent.take(240)
+                                            )
+                                        }
                                         if (piece.isNotEmpty()) {
                                             streamedText.append(piece)
                                             withContext(Dispatchers.Main) {
@@ -369,23 +477,36 @@ object AiProviderEngine {
                         }
 
                         if (streamedText.isNotEmpty()) {
-                            return Result.success(stripThinkingIfDisabled(streamedText.toString(), profile))
+                            GeminiDebugLogger.recordStreamEnd(requestId)
+                            val finalOut = stripThinkingIfDisabled(streamedText.toString(), profile)
+                            GeminiDebugLogger.recordSuccess(requestId, finalOut)
+                            return Result.success(finalOut)
                         }
                     }
 
                     val responseBody = response.body?.string() ?: ""
                     val parsed = JSONObject(responseBody)
+                    val usageObj = parsed.optJSONObject("usage")
+                    val pTok = usageObj?.optInt("prompt_tokens")?.takeIf { it > 0 }
+                    val cTok = usageObj?.optInt("completion_tokens")?.takeIf { it > 0 }
+                    val tTok = usageObj?.optInt("total_tokens")?.takeIf { it > 0 }
                     val choices = parsed.optJSONArray("choices")
                     if (choices != null && choices.length() > 0) {
                         val firstChoice = choices.getJSONObject(0)
+                        val finishReason = firstChoice.optString("finish_reason").takeIf { it.isNotBlank() && it != "null" }
+                        GeminiDebugLogger.recordRawResponse(requestId, responseBody, pTok, cTok, tTok, finishReason)
                         val messageObj = firstChoice.optJSONObject("message")
                         val content = messageObj?.optString("content", "")?.takeIf { it.isNotBlank() }
                             ?: messageObj?.optString("reasoning_content", "")?.takeIf { it.isNotBlank() }
                             ?: firstChoice.optString("text", "")
                         if (content.isNotBlank()) {
-                            return Result.success(stripThinkingIfDisabled(content, profile))
+                            val finalOut = stripThinkingIfDisabled(content, profile)
+                            GeminiDebugLogger.recordSuccess(requestId, finalOut)
+                            return Result.success(finalOut)
                         }
                     }
+                    GeminiDebugLogger.recordRawResponse(requestId, responseBody, pTok, cTok, tTok, null)
+                    GeminiDebugLogger.recordFailure(requestId, "Пустой ответ от модели $modelToUse", false, "EMPTY_CHOICES", null)
                 } catch (e: Exception) {
                     lastErrorMsg = e.message ?: "Ошибка сети"
                     delay(1000)
@@ -449,23 +570,42 @@ object AiProviderEngine {
         applyExtraHeaders(requestBuilder, profile.extraHeadersJson)
         val request = requestBuilder.build()
 
+        val requestId = GeminiDebugLogger.nextRequestId("ANTHROPIC")
+        GeminiDebugLogger.startSession(
+            requestId = requestId,
+            model = profile.model,
+            isStreaming = onTokenStream != null,
+            providerType = "ANTHROPIC",
+            endpointUrl = url,
+            requestPayloadJson = bodyJson.toString(2)
+        )
+
         var lastError: Exception? = null
         for (attempt in 1..3) {
             try {
-                val response = httpClient.newCall(request).execute()
+                if (attempt > 1) {
+                    GeminiDebugLogger.logEvent(requestId, "RETRY", "Attempt #$attempt")
+                }
+                val response = effectiveHttpClient().newCall(request).execute()
+                GeminiDebugLogger.recordResponseStart(requestId, response.code, response.headers)
 
                 if (!response.isSuccessful) {
                     val responseBody = response.body?.string() ?: ""
+                    GeminiDebugLogger.recordRawResponse(requestId, responseBody)
                     if (response.code == 429 || response.code in 500..599) {
+                        GeminiDebugLogger.logEvent(requestId, "HTTP_RETRY", "HTTP ${response.code}")
                         delay(1200L * attempt)
                         continue
                     }
-                    return Result.failure(IOException("Ошибка Anthropic [${response.code}]: $responseBody"))
+                    val errMsg = "Ошибка Anthropic [${response.code}]: $responseBody"
+                    GeminiDebugLogger.recordFailure(requestId, errMsg, false, null, IOException(errMsg))
+                    return Result.failure(IOException(errMsg))
                 }
 
                 if (onTokenStream != null) {
                     val streamedText = StringBuilder()
                     val source = response.body?.source()
+                    var chunkIdx = 0
                     if (source != null) {
                         while (!source.exhausted()) {
                             val line = source.readUtf8Line() ?: break
@@ -478,6 +618,19 @@ object AiProviderEngine {
                                         val delta = chunk.optJSONObject("delta")
                                         val text = delta?.optString("text") ?: ""
                                         if (text.isNotEmpty()) {
+                                            chunkIdx++
+                                            GeminiDebugLogger.recordChunk(
+                                                requestId = requestId,
+                                                chunkIndex = chunkIdx,
+                                                byteSize = dataContent.toByteArray().size,
+                                                textPiece = text,
+                                                finishReason = null,
+                                                promptTokens = null,
+                                                candidatesTokens = null,
+                                                totalTokens = null,
+                                                usageMetadataStr = null,
+                                                rawSnippet = dataContent.take(240)
+                                            )
                                             streamedText.append(text)
                                             withContext(Dispatchers.Main) {
                                                 onTokenStream(text)
@@ -489,12 +642,24 @@ object AiProviderEngine {
                         }
                     }
                     if (streamedText.isNotEmpty()) {
-                        return Result.success(streamedText.toString())
+                        GeminiDebugLogger.recordStreamEnd(requestId)
+                        val out = streamedText.toString()
+                        GeminiDebugLogger.recordSuccess(requestId, out)
+                        return Result.success(out)
                     }
                 }
 
                 val responseBody = response.body?.string() ?: ""
                 val parsed = JSONObject(responseBody)
+                val usage = parsed.optJSONObject("usage")
+                val pTok = usage?.optInt("input_tokens")?.takeIf { it > 0 }
+                val cTok = usage?.optInt("output_tokens")?.takeIf { it > 0 }
+                val stopReason = parsed.optString("stop_reason").takeIf { it.isNotBlank() && it != "null" }
+                GeminiDebugLogger.recordRawResponse(
+                    requestId, responseBody, pTok, cTok,
+                    if (pTok != null && cTok != null) pTok + cTok else null,
+                    stopReason
+                )
                 val contentArray = parsed.optJSONArray("content")
                 if (contentArray != null && contentArray.length() > 0) {
                     val textBuilder = StringBuilder()
@@ -506,16 +671,20 @@ object AiProviderEngine {
                     }
                     val extracted = textBuilder.toString()
                     if (extracted.isNotBlank()) {
+                        GeminiDebugLogger.recordSuccess(requestId, extracted)
                         return Result.success(extracted)
                     }
                     val fallback = contentArray.getJSONObject(0).optString("text", "")
                     if (fallback.isNotBlank()) {
+                        GeminiDebugLogger.recordSuccess(requestId, fallback)
                         return Result.success(fallback)
                     }
                 }
+                GeminiDebugLogger.recordFailure(requestId, "Пустой ответ от Claude", false, "EMPTY_CONTENT", null)
                 return Result.failure(IOException("Пустой ответ от Claude"))
             } catch (e: Exception) {
                 lastError = e
+                GeminiDebugLogger.recordFailure(requestId, e.message ?: "Ошибка сети", e is java.net.SocketTimeoutException, null, e)
                 delay(1000L * attempt)
             }
         }
@@ -705,11 +874,14 @@ object AiProviderEngine {
         applyExtraHeaders(requestBuilder, profile.extraHeadersJson)
         val request = requestBuilder.build()
 
-        val requestId = GeminiDebugLogger.nextRequestId()
+        val requestId = GeminiDebugLogger.nextRequestId("GEMINI")
         GeminiDebugLogger.startSession(
             requestId = requestId,
             model = model,
-            isStreaming = (onTokenStream != null)
+            isStreaming = (onTokenStream != null),
+            providerType = "GEMINI",
+            endpointUrl = url,
+            requestPayloadJson = bodyJson.toString(2)
         )
 
         var lastError: Exception? = null
@@ -719,7 +891,7 @@ object AiProviderEngine {
                 if (attempt > 1) {
                     GeminiDebugLogger.logEvent(requestId, "RETRY", "Attempt #$attempt after previous failure")
                 }
-                response = httpClient.newCall(request).execute()
+                response = effectiveHttpClient().newCall(request).execute()
 
                 GeminiDebugLogger.recordResponseStart(
                     requestId = requestId,

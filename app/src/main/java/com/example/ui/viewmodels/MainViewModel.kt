@@ -30,6 +30,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val preferencesRepository = UserPreferencesRepository(application)
     val backupRepository = BackupRepository(application, db)
     val storeRepository = com.example.data.repository.StoreRepository(application)
+    val githubBoxRepository = com.example.data.repository.GitHubBoxRepository(application)
+
+    private val _githubAccessStatusMessage = MutableStateFlow<String?>(null)
+    val githubAccessStatusMessage: StateFlow<String?> = _githubAccessStatusMessage.asStateFlow()
 
     sealed interface StoreUiState {
         object Idle : StoreUiState
@@ -55,6 +59,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val activePersona: StateFlow<UserPersonaEntity?> = roleplayRepository.activePersonaFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val lorebooks: StateFlow<List<LorebookEntity>> = roleplayRepository.allLorebooks
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val lorebookEntries: StateFlow<List<LorebookEntryEntity>> = roleplayRepository.allLorebookEntries
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val lorebookLinks: StateFlow<List<LorebookLinkEntity>> = roleplayRepository.allLorebookLinks
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val userSettings: StateFlow<UserSettings> = preferencesRepository.userSettingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
@@ -105,6 +118,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _connectivityWarning = MutableStateFlow<String?>(null)
     val connectivityWarning: StateFlow<String?> = _connectivityWarning.asStateFlow()
 
+    private val _yearWrap2026Stats = MutableStateFlow<com.example.util.YearWrap2026Stats?>(null)
+    val yearWrap2026Stats: StateFlow<com.example.util.YearWrap2026Stats?> = _yearWrap2026Stats.asStateFlow()
+
+    fun loadYearWrap2026Stats() {
+        viewModelScope.launch {
+            _yearWrap2026Stats.value = com.example.util.YearWrapStatsCollector.collect(getApplication(), db)
+        }
+    }
+
     fun dismissConnectivityWarning() {
         _connectivityWarning.value = null
     }
@@ -137,6 +159,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    @Volatile
+    private var fastStartupMode = false
+
+    /**
+     * Skips the splash preloader when launched inside a compact Bubble window so the
+     * target chat opens immediately.
+     */
+    fun enableFastBubbleMode() {
+        fastStartupMode = true
+        _warmedTabCount.value = 5
+        _preloadChatShells.value = true
+        _isLoading.value = false
+    }
 
     private val _startupProgress = MutableStateFlow(0.05f)
     val startupProgress: StateFlow<Float> = _startupProgress.asStateFlow()
@@ -248,7 +284,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        com.example.util.AppLogCollector.init(application)
         viewModelScope.launch {
+            if (fastStartupMode) {
+                _warmedTabCount.value = 5
+                _preloadChatShells.value = true
+                _isLoading.value = false
+                return@launch
+            }
             try {
                 // Stage 1: Database & Settings initialization
                 _startupStatusText.value = "Загрузка базы данных, персонажей и настроек..."
@@ -362,6 +405,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 _isLoading.value = false
             }
+
+            // Refresh GitHub access silently after startup without blocking UI
+            try {
+                val currentSettings = preferencesRepository.userSettingsFlow.first()
+                if (currentSettings.githubAccessToken.isNotBlank() && storeRepository.isOnline()) {
+                    refreshGitHubAccess()
+                }
+            } catch (_: Exception) {}
         }
     }
 
@@ -829,9 +880,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _generatingChatIds.update { it + chatId }
             _streamingMessageByChat.update { it - chatId }
             onAiStateChange(true)
-            val charName = activeCharacter.value?.name ?: "Собеседник"
+            val targetChar = allChats.value.find { it.id == chatId }
+                ?.let { chat -> characters.value.find { it.id == chat.characterId } }
+                ?: activeCharacter.value
+            val charName = targetChar?.name ?: "Собеседник"
+            val charAvatarUri = targetChar?.avatarUri
             val settings = userSettings.value
-            BackgroundGenerationManager.startGeneration(chatId, charName)
+            BackgroundGenerationManager.startGeneration(chatId, charName, charAvatarUri)
             var generatedText: String? = null
             var hasError = false
             var insertedUserMsg: MessageEntity? = null
@@ -962,7 +1017,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     characterName = charName,
                     responseText = generatedText,
                     isError = hasError,
-                    notificationsEnabled = settings.backgroundNotificationsEnabled
+                    notificationsEnabled = settings.backgroundNotificationsEnabled,
+                    characterAvatarUri = charAvatarUri
                 )
                 if (generatedText != null && !hasError) {
                     com.example.util.PluginManager.dispatchMessageReceived(charName, generatedText)
@@ -1001,9 +1057,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _regeneratingMessageIds.update { it + messageId }
             _streamingMessageByChat.update { it - chatId }
             onAiStateChange(true)
-            val charName = activeCharacter.value?.name ?: "Собеседник"
+            val targetChar = allChats.value.find { it.id == chatId }
+                ?.let { chat -> characters.value.find { it.id == chat.characterId } }
+                ?: activeCharacter.value
+            val charName = targetChar?.name ?: "Собеседник"
+            val charAvatarUri = targetChar?.avatarUri
             val settings = userSettings.value
-            BackgroundGenerationManager.startGeneration(chatId, charName)
+            BackgroundGenerationManager.startGeneration(chatId, charName, charAvatarUri)
             var generatedText: String? = null
             var hasError = false
 
@@ -1057,7 +1117,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     characterName = charName,
                     responseText = generatedText,
                     isError = hasError,
-                    notificationsEnabled = settings.backgroundNotificationsEnabled
+                    notificationsEnabled = settings.backgroundNotificationsEnabled,
+                    characterAvatarUri = charAvatarUri
                 )
                 _generatingChatIds.update { it - chatId }
                 _regeneratingMessageIds.update { it - messageId }
@@ -1101,9 +1162,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val job = viewModelScope.launch {
             _generatingChatIds.update { it + chatId }
             onAiStateChange(true)
-            val charName = activeCharacter.value?.name ?: "Собеседник"
+            val targetChar = allChats.value.find { it.id == chatId }
+                ?.let { chat -> characters.value.find { it.id == chat.characterId } }
+                ?: activeCharacter.value
+            val charName = targetChar?.name ?: "Собеседник"
+            val charAvatarUri = targetChar?.avatarUri
             val settings = userSettings.value
-            BackgroundGenerationManager.startGeneration(chatId, charName)
+            BackgroundGenerationManager.startGeneration(chatId, charName, charAvatarUri)
             var generatedText: String? = null
             var hasError = false
 
@@ -1135,7 +1200,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     characterName = charName,
                     responseText = generatedText,
                     isError = hasError,
-                    notificationsEnabled = settings.backgroundNotificationsEnabled
+                    notificationsEnabled = settings.backgroundNotificationsEnabled,
+                    characterAvatarUri = charAvatarUri
                 )
                 _generatingChatIds.update { it - chatId }
                 onAiStateChange(false)
@@ -1162,6 +1228,100 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             roleplayRepository.deletePersona(persona)
         }
+    }
+
+    // Lorebook CRUD & Import/Export
+    fun saveLorebook(lorebook: LorebookEntity, onComplete: (Long) -> Unit = {}) {
+        viewModelScope.launch {
+            val id = roleplayRepository.saveLorebook(lorebook)
+            onComplete(id)
+        }
+    }
+
+    fun deleteLorebook(lorebook: LorebookEntity) {
+        viewModelScope.launch {
+            roleplayRepository.deleteLorebook(lorebook)
+        }
+    }
+
+    fun saveLorebookEntry(entry: LorebookEntryEntity, onComplete: (Long) -> Unit = {}) {
+        viewModelScope.launch {
+            val id = roleplayRepository.saveLorebookEntry(entry)
+            onComplete(id)
+        }
+    }
+
+    fun deleteLorebookEntry(entry: LorebookEntryEntity) {
+        viewModelScope.launch {
+            roleplayRepository.deleteLorebookEntry(entry)
+        }
+    }
+
+    fun linkLorebookToCharacter(lorebookId: Long, characterId: Long, linked: Boolean) {
+        viewModelScope.launch {
+            roleplayRepository.linkLorebookToCharacter(lorebookId, characterId, linked)
+        }
+    }
+
+    fun linkLorebookToChat(lorebookId: Long, chatId: Long, linked: Boolean) {
+        viewModelScope.launch {
+            roleplayRepository.linkLorebookToChat(lorebookId, chatId, linked)
+        }
+    }
+
+    fun importLorebookFromBytes(
+        bytes: ByteArray,
+        fallbackName: String,
+        onResult: (Result<Long>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val parsed = com.example.data.repository.LorebookSerializer.parseBytes(bytes, fallbackName)
+            if (parsed.isSuccess) {
+                val data = parsed.getOrThrow()
+                val bookId = roleplayRepository.saveLorebookWithEntries(data.lorebook, data.entries)
+                onResult(Result.success(bookId))
+            } else {
+                onResult(Result.failure(parsed.exceptionOrNull() ?: Exception("Ошибка импорта")))
+            }
+        }
+    }
+
+    fun importLorebookFromJson(
+        json: String,
+        fallbackName: String,
+        onResult: (Result<Long>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val parsed = com.example.data.repository.LorebookSerializer.parseJsonString(json, fallbackName)
+            if (parsed.isSuccess) {
+                val data = parsed.getOrThrow()
+                val bookId = roleplayRepository.saveLorebookWithEntries(data.lorebook, data.entries)
+                onResult(Result.success(bookId))
+            } else {
+                onResult(Result.failure(parsed.exceptionOrNull() ?: Exception("Ошибка импорта")))
+            }
+        }
+    }
+
+    fun importLorebookFromUrl(
+        url: String,
+        onResult: (Result<Long>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val parsed = com.example.data.repository.LorebookSerializer.importFromUrl(url)
+            if (parsed.isSuccess) {
+                val data = parsed.getOrThrow()
+                val bookId = roleplayRepository.saveLorebookWithEntries(data.lorebook, data.entries)
+                onResult(Result.success(bookId))
+            } else {
+                onResult(Result.failure(parsed.exceptionOrNull() ?: Exception("Ошибка загрузки")))
+            }
+        }
+    }
+
+    fun exportLorebookToJson(lorebook: LorebookEntity): String {
+        val entries = lorebookEntries.value.filter { it.lorebookId == lorebook.id }
+        return com.example.data.repository.LorebookSerializer.exportToSillyTavernJson(lorebook, entries)
     }
 
     fun buildSystemConfigSummary(): String {
@@ -1314,7 +1474,150 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportCharacterJson(character: CharacterEntity): String {
-        return com.example.data.repository.CharacterSerializer.exportToJson(character)
+        return com.example.data.repository.CharacterSerializer.exportToJson(character, getApplication())
+    }
+
+    suspend fun exportCharacterJsonAsync(character: CharacterEntity): String {
+        return com.example.data.repository.CharacterSerializer.exportToJsonAsync(character, getApplication())
+    }
+
+    suspend fun verifyGitHubTokenAndSave(
+        token: String,
+        clientIdOverride: String? = null
+    ): Result<com.example.data.repository.GitHubAccountStatus> {
+        val cleanToken = token.trim()
+        val current = preferencesRepository.userSettingsFlow.first()
+        val result = githubBoxRepository.verifyAccountAndRepoAccess(
+            token = cleanToken,
+            targetOwner = current.githubTargetOwner,
+            targetRepo = current.githubTargetRepo
+        )
+        if (result.isSuccess) {
+            val status = result.getOrThrow()
+            val latest = preferencesRepository.userSettingsFlow.first()
+            preferencesRepository.updateSettings(
+                latest.copy(
+                    githubOAuthClientId = clientIdOverride?.trim() ?: latest.githubOAuthClientId,
+                    githubAccessToken = cleanToken,
+                    githubUsername = status.username,
+                    githubAvatarUrl = status.avatarUrl,
+                    githubRepoWriteAccess = status.hasRepoWriteAccess
+                )
+            )
+            _githubAccessStatusMessage.value = status.statusMessage
+        } else {
+            _githubAccessStatusMessage.value = result.exceptionOrNull()?.message
+        }
+        return result
+    }
+
+    suspend fun refreshGitHubAccess(): Result<com.example.data.repository.GitHubAccountStatus> {
+        val current = preferencesRepository.userSettingsFlow.first()
+        if (current.githubAccessToken.isBlank()) {
+            return Result.failure(IllegalStateException("Аккаунт GitHub не подключён"))
+        }
+        val result = githubBoxRepository.verifyAccountAndRepoAccess(
+            token = current.githubAccessToken,
+            targetOwner = current.githubTargetOwner,
+            targetRepo = current.githubTargetRepo
+        )
+        if (result.isSuccess) {
+            val status = result.getOrThrow()
+            val latest = preferencesRepository.userSettingsFlow.first()
+            preferencesRepository.updateSettings(
+                latest.copy(
+                    githubUsername = status.username,
+                    githubAvatarUrl = status.avatarUrl,
+                    githubRepoWriteAccess = status.hasRepoWriteAccess
+                )
+            )
+            _githubAccessStatusMessage.value = status.statusMessage
+        } else {
+            val errMsg = result.exceptionOrNull()?.message.orEmpty()
+            if (errMsg.contains("401")) {
+                val latest = preferencesRepository.userSettingsFlow.first()
+                preferencesRepository.updateSettings(
+                    latest.copy(
+                        githubRepoWriteAccess = false
+                    )
+                )
+            }
+            _githubAccessStatusMessage.value = errMsg
+        }
+        return result
+    }
+
+    fun logoutGitHub() {
+        viewModelScope.launch {
+            val current = preferencesRepository.userSettingsFlow.first()
+            preferencesRepository.updateSettings(
+                current.copy(
+                    githubAccessToken = "",
+                    githubUsername = "",
+                    githubAvatarUrl = "",
+                    githubRepoWriteAccess = false
+                )
+            )
+            _githubAccessStatusMessage.value = null
+        }
+    }
+
+    suspend fun publishCharacterToGitHub(
+        character: CharacterEntity,
+        commitMessage: String,
+        onProgress: (String) -> Unit = {}
+    ): Result<com.example.data.repository.GitHubPublishResult> {
+        val current = preferencesRepository.userSettingsFlow.first()
+        val result = githubBoxRepository.publishCharacterToBoxJson(
+            token = current.githubAccessToken,
+            character = character,
+            commitMessage = commitMessage,
+            targetOwner = current.githubTargetOwner,
+            targetRepo = current.githubTargetRepo,
+            targetBranch = current.githubTargetBranch,
+            onProgress = onProgress
+        )
+        if (result.isSuccess) {
+            loadStoreCatalog(force = true)
+        }
+        return result
+    }
+
+    fun clearBoxJsonCache() {
+        _storeState.value = StoreUiState.Idle
+        com.example.util.PetManager.invalidateCache()
+        com.example.util.AppLogCollector.log("INFO", "Cache", "Cleared box.json & pet-box.json memory caches")
+    }
+
+    suspend fun reindexAllRagEmbeddings(onProgress: (String) -> Unit = {}): Result<Int> {
+        return try {
+            val app = getApplication<Application>()
+            val db = com.example.data.local.AppDatabase.getDatabase(app)
+            val allChars = characters.value
+            val current = preferencesRepository.userSettingsFlow.first()
+            val profiles = providerProfiles.value
+            val activeProfile = profiles.firstOrNull { it.id == current.defaultTextProviderId } ?: profiles.firstOrNull()
+            val provider = com.example.ai.rag.RemoteEmbeddingProvider(
+                apiKey = activeProfile?.apiKey ?: "",
+                baseUrl = activeProfile?.baseUrl ?: "",
+                model = current.ragEmbeddingModel.takeIf { it.isNotBlank() },
+                providerType = activeProfile?.providerType
+            )
+            var count = 0
+            allChars.forEachIndexed { idx, char ->
+                val lore = com.example.ai.rag.RagManager.extractStandardLoreText(char)
+                if (lore.isNotBlank()) {
+                    onProgress("Индексация (${idx + 1}/${allChars.size}): ${char.name}")
+                    com.example.ai.rag.RagManager.reindexCharacter(char.id, lore, provider, db.loreChunkDao())
+                    count++
+                }
+            }
+            com.example.util.AppLogCollector.log("INFO", "RAG", "Reindexed $count characters")
+            Result.success(count)
+        } catch (e: Exception) {
+            com.example.util.AppLogCollector.logError("RAG", "Failed to reindex RAG embeddings", e)
+            Result.failure(e)
+        }
     }
 
     fun importCharacterFromJson(
@@ -1364,7 +1667,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch {
             try {
-                val entityToSave = bot.toCharacterEntity(getApplication())
+                val entityToSave = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    bot.toCharacterEntity(getApplication())
+                }
                 val existing = characters.value.find { it.name.trim().equals(entityToSave.name.trim(), ignoreCase = true) }
                 val finalEntity = if (existing != null) {
                     val finalAvatar = if (entityToSave.avatarUri.isNotBlank() && entityToSave.avatarUri != "drawable://app_logo_black") {

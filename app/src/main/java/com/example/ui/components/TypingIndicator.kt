@@ -37,109 +37,58 @@ fun TypingIndicator(
     modifier: Modifier = Modifier,
     onStop: (() -> Unit)? = null
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "typing")
+    val isEn = com.example.util.LocalAppLanguage.current.equals("en", ignoreCase = true)
+    val infiniteTransition = rememberInfiniteTransition(label = "typing_dots")
 
-    val dot1Offset by infiniteTransition.animateFloat(
+    val phase by infiniteTransition.animateFloat(
         initialValue = 0f,
-        targetValue = -6f,
+        targetValue = 3f,
         animationSpec = infiniteRepeatable(
-            animation = tween(400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
         ),
-        label = "dot1"
+        label = "typing_phase"
     )
 
-    val dot2Offset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = -6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(400, delayMillis = 130, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "dot2"
-    )
+    val dot1Alpha = (0.28f + 0.72f * (1f - kotlin.math.abs(phase - 0.5f).coerceIn(0f, 1f)))
+    val dot2Alpha = (0.28f + 0.72f * (1f - kotlin.math.abs(phase - 1.5f).coerceIn(0f, 1f)))
+    val dot3Alpha = (0.28f + 0.72f * (1f - kotlin.math.abs(phase - 2.5f).coerceIn(0f, 1f)))
 
-    val dot3Offset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = -6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(400, delayMillis = 260, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "dot3"
-    )
+    val textColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
 
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 4.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
+    Row(
+        modifier = modifier.padding(start = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = "$characterName печатает",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                fontSize = 12.sp
-            )
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .graphicsLayer { translationY = dot1Offset }
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .graphicsLayer { translationY = dot2Offset }
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .graphicsLayer { translationY = dot3Offset }
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-
-            if (onStop != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onStop() },
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Stop,
-                            contentDescription = "Остановить генерацию",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "Стоп",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                    }
-                }
-            }
-        }
+        Text(
+            text = if (isEn) "Typing" else "Печатает",
+            style = MaterialTheme.typography.bodySmall,
+            color = textColor,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Text(
+            text = ".",
+            style = MaterialTheme.typography.bodySmall,
+            color = textColor.copy(alpha = dot1Alpha),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 1.dp)
+        )
+        Text(
+            text = ".",
+            style = MaterialTheme.typography.bodySmall,
+            color = textColor.copy(alpha = dot2Alpha),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = ".",
+            style = MaterialTheme.typography.bodySmall,
+            color = textColor.copy(alpha = dot3Alpha),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 

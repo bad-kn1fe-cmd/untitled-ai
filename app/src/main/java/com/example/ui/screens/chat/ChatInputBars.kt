@@ -8,6 +8,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,10 +24,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.datastore.UserSettings
 import com.example.data.local.entity.CharacterEntity
 import com.example.data.local.entity.UserPersonaEntity
 import com.example.ui.components.AvatarImage
 import com.example.ui.components.ChatCustomIcons
+import com.example.ui.components.LocalLiquidBackdrop
+import com.example.ui.components.liquidGlassBackdrop
+import com.example.ui.components.rememberLiquidGlassStyle
 
 @Composable
 fun DeepSeekInputBar(
@@ -35,15 +45,36 @@ fun DeepSeekInputBar(
     onReasoningClick: () -> Unit,
     onVoiceClick: () -> Unit,
     isAITyping: Boolean,
-    onStopGeneration: () -> Unit
+    onStopGeneration: () -> Unit,
+    userSettings: UserSettings? = null
 ) {
+    val backdrop = LocalLiquidBackdrop.current
+    val isLiquid = userSettings?.liquidGlassEnabled == true && backdrop != null
+    val glassStyle = userSettings?.let { rememberLiquidGlassStyle(it) }
+    val colorScheme = MaterialTheme.colorScheme
+    val isLight = colorScheme.background.luminance() > 0.5f || glassStyle?.isLight == true
+    val primaryText = if (isLiquid && glassStyle != null) glassStyle.contentColor else colorScheme.onSurface
+    val secondaryText = if (isLiquid && glassStyle != null) glassStyle.subtitleColor else colorScheme.onSurfaceVariant
+    val hairline = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f)
+    val capsuleShape = RoundedCornerShape(26.dp)
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(26.dp),
-        color = Color(0xFF222326), // Dark slate-charcoal matching DeepSeek screenshot
-        border = BorderStroke(0.5.dp, Color(0xFF33353A))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .then(
+                if (isLiquid && userSettings != null) {
+                    Modifier.liquidGlassBackdrop(
+                        userSettings = userSettings,
+                        shape = capsuleShape,
+                        backdrop = backdrop,
+                        enableShadow = true
+                    )
+                } else Modifier
+            ),
+        shape = capsuleShape,
+        color = if (isLiquid) Color.Transparent else colorScheme.surface.copy(alpha = 0.96f),
+        border = if (isLiquid) null else BorderStroke(0.5.dp, hairline)
     ) {
         Column(
             modifier = Modifier
@@ -55,21 +86,22 @@ fun DeepSeekInputBar(
                 onValueChange = onInputTextChange,
                 placeholder = {
                     Text(
-                        "Напишите или удерживайте, чтобы говорить",
-                        fontSize = 14.5.sp,
-                        color = Color(0xFF90949D)
+                        text = "Сообщение...",
+                        fontSize = 15.sp,
+                        color = secondaryText.copy(alpha = 0.78f)
                     )
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 38.dp, max = 100.dp),
+                    .heightIn(min = 38.dp, max = 108.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Color.Transparent,
                     unfocusedBorderColor = Color.Transparent,
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color(0xFFE5E7EB)
+                    focusedTextColor = primaryText,
+                    unfocusedTextColor = primaryText,
+                    cursorColor = colorScheme.primary
                 )
             )
 
@@ -80,112 +112,126 @@ fun DeepSeekInputBar(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left Chips: [Atom "Рассуждение"] and [Spark "Gemini"]
+                // Theme-unified iOS-style subtle capsule chips (no hardcoded blue neon)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 1. Reasoning Chip (dark pill with atom icon)
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF2B2C30),
-                        border = BorderStroke(0.8.dp, Color(0xFF3F4148)),
-                        modifier = Modifier.clickable { onReasoningClick() }
+                        shape = CircleShape,
+                        color = colorScheme.surfaceVariant.copy(alpha = if (isLight) 0.72f else 0.60f),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onReasoningClick() }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ChatCustomIcons.DeepSeekAtom(
-                                size = 16.dp,
-                                color = Color(0xFFE5E7EB)
+                                size = 14.dp,
+                                color = secondaryText
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = reasoningLevelName.ifBlank { "Рассуждение" },
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = Color(0xFFE5E7EB)
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = primaryText.copy(alpha = 0.9f),
+                                maxLines = 1
                             )
                         }
                     }
 
-                    // 2. Provider Chip (blueish pill with spark icon)
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF1E293B),
-                        border = BorderStroke(0.8.dp, Color(0xFF334A6E)),
-                        modifier = Modifier.clickable { onProviderClick() }
+                        shape = CircleShape,
+                        color = colorScheme.primary.copy(alpha = if (isLight) 0.14f else 0.16f),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onProviderClick() }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ChatCustomIcons.GeminiSpark(
-                                size = 13.dp,
-                                color = Color(0xFF60A5FA)
+                                size = 12.dp,
+                                color = colorScheme.primary
                             )
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = activeProviderName.ifBlank { "Gemini" },
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFF60A5FA)
+                                text = activeProviderName.ifBlank { "AI" },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colorScheme.primary,
+                                maxLines = 1
                             )
                         }
                     }
                 }
 
-                // Right action buttons: (+) attach and soundwave voice/send
+                // Right action buttons: clean attach + circular send/voice/stop
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     IconButton(
                         onClick = onAttachClick,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
-                            Icons.Default.AddCircleOutline,
+                            imageVector = Icons.Rounded.Add,
                             contentDescription = "Прикрепить",
-                            tint = Color(0xFFD1D5DB),
-                            modifier = Modifier.size(24.dp)
+                            tint = secondaryText,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
 
-                    if (isAITyping) {
-                        IconButton(
-                            onClick = onStopGeneration,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Stop,
-                                contentDescription = "Стоп",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(24.dp)
-                            )
+                    when {
+                        isAITyping -> {
+                            Surface(
+                                onClick = onStopGeneration,
+                                shape = CircleShape,
+                                color = colorScheme.errorContainer,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Stop,
+                                        contentDescription = "Стоп",
+                                        tint = colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
-                    } else if (inputText.text.isNotBlank()) {
-                        IconButton(
-                            onClick = onSend,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.ArrowUpward,
-                                contentDescription = "Отправить",
-                                tint = Color(0xFF60A5FA),
-                                modifier = Modifier.size(24.dp)
-                            )
+                        inputText.text.isNotBlank() -> {
+                            Surface(
+                                onClick = onSend,
+                                shape = CircleShape,
+                                color = colorScheme.primary,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowUpward,
+                                        contentDescription = "Отправить",
+                                        tint = colorScheme.onPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
-                    } else {
-                        IconButton(
-                            onClick = onVoiceClick,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            ChatCustomIcons.DeepSeekVoice(
-                                size = 24.dp,
-                                color = Color(0xFFD1D5DB)
-                            )
+                        else -> {
+                            IconButton(
+                                onClick = onVoiceClick,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                ChatCustomIcons.DeepSeekVoice(
+                                    size = 21.dp,
+                                    color = primaryText.copy(alpha = 0.85f)
+                                )
+                            }
                         }
                     }
                 }
@@ -203,15 +249,35 @@ fun GeminiInputBar(
     onAttachClick: () -> Unit,
     onVoiceClick: () -> Unit,
     isAITyping: Boolean,
-    onStopGeneration: () -> Unit
+    onStopGeneration: () -> Unit,
+    userSettings: UserSettings? = null
 ) {
+    val backdrop = LocalLiquidBackdrop.current
+    val isLiquid = userSettings?.liquidGlassEnabled == true && backdrop != null
+    val glassStyle = userSettings?.let { rememberLiquidGlassStyle(it) }
+    val colorScheme = MaterialTheme.colorScheme
+    val isLight = colorScheme.background.luminance() > 0.5f || glassStyle?.isLight == true
+    val primaryText = if (isLiquid && glassStyle != null) glassStyle.contentColor else colorScheme.onSurface
+    val secondaryText = if (isLiquid && glassStyle != null) glassStyle.subtitleColor else colorScheme.onSurfaceVariant
+    val hairline = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f)
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(percent = 50),
-        color = Color(0xFF1E1F22), // Gemini dark pill background
-        border = BorderStroke(0.5.dp, Color(0xFF333538))
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .then(
+                if (isLiquid && userSettings != null) {
+                    Modifier.liquidGlassBackdrop(
+                        userSettings = userSettings,
+                        shape = CircleShape,
+                        backdrop = backdrop,
+                        enableShadow = true
+                    )
+                } else Modifier
+            ),
+        shape = CircleShape,
+        color = if (isLiquid) Color.Transparent else colorScheme.surface.copy(alpha = 0.96f),
+        border = if (isLiquid) null else BorderStroke(0.5.dp, hairline)
     ) {
         Row(
             modifier = Modifier
@@ -221,12 +287,12 @@ fun GeminiInputBar(
         ) {
             IconButton(
                 onClick = onAttachClick,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(38.dp)
             ) {
                 Icon(
-                    Icons.Default.Add,
+                    imageVector = Icons.Rounded.Add,
                     contentDescription = "Add",
-                    tint = Color(0xFFE5E7EB),
+                    tint = secondaryText,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -236,9 +302,10 @@ fun GeminiInputBar(
                 onValueChange = onInputTextChange,
                 placeholder = {
                     Text(
-                        "Спросить ${character.name.ifBlank { "имя бота" }}",
+                        text = "Спросить ${character.uiName.ifBlank { "имя бота" }}",
                         fontSize = 15.sp,
-                        color = Color(0xFF8E9199)
+                        color = secondaryText.copy(alpha = 0.78f),
+                        maxLines = 1
                     )
                 },
                 modifier = Modifier
@@ -249,44 +316,61 @@ fun GeminiInputBar(
                     unfocusedBorderColor = Color.Transparent,
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color(0xFFE5E7EB)
+                    focusedTextColor = primaryText,
+                    unfocusedTextColor = primaryText,
+                    cursorColor = colorScheme.primary
                 )
             )
 
-            if (isAITyping) {
-                IconButton(
-                    onClick = onStopGeneration,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Stop,
-                        contentDescription = "Stop",
-                        tint = MaterialTheme.colorScheme.error
-                    )
+            Spacer(modifier = Modifier.width(4.dp))
+
+            when {
+                isAITyping -> {
+                    Surface(
+                        onClick = onStopGeneration,
+                        shape = CircleShape,
+                        color = colorScheme.errorContainer,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Stop,
+                                contentDescription = "Stop",
+                                tint = colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
-            } else if (inputText.text.isNotBlank()) {
-                IconButton(
-                    onClick = onSend,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        Icons.Default.ArrowUpward,
-                        contentDescription = "Send",
-                        tint = Color(0xFFA8C7FA)
-                    )
+                inputText.text.isNotBlank() -> {
+                    Surface(
+                        onClick = onSend,
+                        shape = CircleShape,
+                        color = colorScheme.primary,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowUpward,
+                                contentDescription = "Send",
+                                tint = colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
-            } else {
-                IconButton(
-                    onClick = onVoiceClick,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        Icons.Default.MicNone,
-                        contentDescription = "Voice",
-                        tint = Color(0xFFE5E7EB),
-                        modifier = Modifier.size(22.dp)
-                    )
+                else -> {
+                    IconButton(
+                        onClick = onVoiceClick,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MicNone,
+                            contentDescription = "Voice",
+                            tint = primaryText.copy(alpha = 0.85f),
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                 }
             }
         }
@@ -304,23 +388,45 @@ fun CharacterAiInputBar(
     onVoiceClick: () -> Unit,
     isAITyping: Boolean,
     onStopGeneration: () -> Unit,
-    useMaterial3: Boolean
+    useMaterial3: Boolean,
+    userSettings: UserSettings? = null
 ) {
+    val backdrop = LocalLiquidBackdrop.current
+    val isLiquid = userSettings?.liquidGlassEnabled == true && backdrop != null
+    val glassStyle = userSettings?.let { rememberLiquidGlassStyle(it) }
+    val colorScheme = MaterialTheme.colorScheme
+    val isLight = colorScheme.background.luminance() > 0.5f || glassStyle?.isLight == true
+    val primaryText = if (isLiquid && glassStyle != null) glassStyle.contentColor else colorScheme.onSurface
+    val secondaryText = if (isLiquid && glassStyle != null) glassStyle.subtitleColor else colorScheme.onSurfaceVariant
+    val hairline = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f)
+    val caiShape = RoundedCornerShape(26.dp)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Main Input Pill Capsule
+            // Main Input Pill Capsule (keeps full Liquid Glass)
             Surface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(26.dp),
-                color = Color(0xFF262629), // Dark gray pill matching C.AI screenshot
-                border = BorderStroke(0.5.dp, Color(0xFF38383C))
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (isLiquid && userSettings != null) {
+                            Modifier.liquidGlassBackdrop(
+                                userSettings = userSettings,
+                                shape = caiShape,
+                                backdrop = backdrop,
+                                enableShadow = true
+                            )
+                        } else Modifier
+                    ),
+                shape = caiShape,
+                color = if (isLiquid) Color.Transparent else colorScheme.surface.copy(alpha = 0.96f),
+                border = if (isLiquid) null else BorderStroke(0.5.dp, hairline)
             ) {
                 Row(
                     modifier = Modifier
@@ -328,26 +434,26 @@ fun CharacterAiInputBar(
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Left: Persona avatar or default user circle icon
                     Box(
                         modifier = Modifier
                             .padding(start = 4.dp, end = 6.dp)
+                            .clip(CircleShape)
                             .clickable { onPersonaClick() }
                     ) {
                         if (!effectivePersona?.avatarUri.isNullOrBlank()) {
                             AvatarImage(
                                 uri = effectivePersona!!.avatarUri,
-                                size = 32.dp,
+                                size = 30.dp,
                                 modifier = Modifier.clip(CircleShape),
                                 contentDescription = null,
                                 frameUri = ""
                             )
                         } else {
                             Icon(
-                                Icons.Default.AccountCircle,
+                                Icons.Outlined.AccountCircle,
                                 contentDescription = "Persona",
-                                modifier = Modifier.size(32.dp),
-                                tint = Color(0xFFD1D5DB)
+                                modifier = Modifier.size(28.dp),
+                                tint = secondaryText
                             )
                         }
                     }
@@ -357,47 +463,46 @@ fun CharacterAiInputBar(
                         onValueChange = onInputTextChange,
                         placeholder = {
                             Text(
-                                "Сообщение...",
+                                text = "Сообщение...",
                                 fontSize = 14.5.sp,
-                                color = Color(0xFF8E8E93)
+                                color = secondaryText.copy(alpha = 0.78f)
                             )
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 38.dp, max = 90.dp),
+                            .heightIn(min = 38.dp, max = 96.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Color.Transparent,
                             unfocusedBorderColor = Color.Transparent,
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color(0xFFE5E7EB)
+                            focusedTextColor = primaryText,
+                            unfocusedTextColor = primaryText,
+                            cursorColor = colorScheme.primary
                         )
                     )
 
-                    // Image attachment icon
                     IconButton(
                         onClick = onAttachClick,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
-                            Icons.Default.Image,
+                            Icons.Outlined.Image,
                             contentDescription = "Photo",
-                            tint = Color(0xFFD1D5DB),
-                            modifier = Modifier.size(22.dp)
+                            tint = secondaryText,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
 
-                    // Microphone icon
                     IconButton(
                         onClick = onVoiceClick,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
                             Icons.Default.MicNone,
                             contentDescription = "Mic",
-                            tint = Color(0xFFD1D5DB),
-                            modifier = Modifier.size(22.dp)
+                            tint = secondaryText,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 }
@@ -405,61 +510,55 @@ fun CharacterAiInputBar(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Round Send Action Button (Circle with >>)
+            // Round Send Action Button (Liquid Glass in glass mode, clean accent when active)
+            val hasText = inputText.text.isNotBlank()
             Surface(
                 modifier = Modifier
                     .size(44.dp)
+                    .then(
+                        if (isLiquid && userSettings != null && !hasText && !isAITyping) {
+                            Modifier.liquidGlassBackdrop(
+                                userSettings = userSettings,
+                                shape = CircleShape,
+                                backdrop = backdrop,
+                                enableShadow = true
+                            )
+                        } else Modifier
+                    )
+                    .clip(CircleShape)
                     .clickable {
                         if (isAITyping) onStopGeneration() else onSend()
                     },
                 shape = CircleShape,
-                color = Color(0xFF262629),
-                border = BorderStroke(0.5.dp, Color(0xFF38383C))
+                color = when {
+                    isAITyping -> colorScheme.errorContainer
+                    hasText -> colorScheme.primary
+                    isLiquid -> Color.Transparent
+                    else -> colorScheme.surface.copy(alpha = 0.96f)
+                },
+                border = if (isLiquid || hasText || isAITyping) null else BorderStroke(0.5.dp, hairline)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    if (isAITyping) {
-                        Icon(
-                            Icons.Default.Stop,
+                    when {
+                        isAITyping -> Icon(
+                            Icons.Rounded.Stop,
                             contentDescription = "Stop",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(22.dp)
+                            tint = colorScheme.error,
+                            modifier = Modifier.size(20.dp)
                         )
-                    } else {
-                        ChatCustomIcons.CaiDoubleChevron(
-                            size = 20.dp,
-                            color = Color(0xFFE5E7EB)
+                        hasText -> Icon(
+                            Icons.Rounded.ArrowUpward,
+                            contentDescription = "Send",
+                            tint = colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        else -> ChatCustomIcons.CaiDoubleChevron(
+                            size = 18.dp,
+                            color = primaryText.copy(alpha = 0.85f)
                         )
                     }
                 }
             }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // C.AI Disclaimer bar matching screenshot
-        var disclaimerExpanded by remember { mutableStateOf(false) }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { disclaimerExpanded = !disclaimerExpanded }
-                .padding(vertical = 3.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "Это ИИ, а не реальный человек. Рассматривайте всё, что он гов...",
-                fontSize = 10.sp,
-                color = Color(0xFF8E8E93),
-                maxLines = if (disclaimerExpanded) Int.MAX_VALUE else 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.width(2.dp))
-            Icon(
-                if (disclaimerExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = null,
-                modifier = Modifier.size(13.dp),
-                tint = Color(0xFF8E8E93)
-            )
         }
     }
 }
@@ -473,27 +572,50 @@ fun JanitorAiInputBar(
     onAttachClick: () -> Unit,
     onReasoningClick: () -> Unit,
     isAITyping: Boolean,
-    onStopGeneration: () -> Unit
+    onStopGeneration: () -> Unit,
+    userSettings: UserSettings? = null
 ) {
+    val backdrop = LocalLiquidBackdrop.current
+    val isLiquid = userSettings?.liquidGlassEnabled == true && backdrop != null
+    val glassStyle = userSettings?.let { rememberLiquidGlassStyle(it) }
+    val colorScheme = MaterialTheme.colorScheme
+    val isLight = colorScheme.background.luminance() > 0.5f || glassStyle?.isLight == true
+    val primaryText = if (isLiquid && glassStyle != null) glassStyle.contentColor else colorScheme.onSurface
+    val secondaryText = if (isLiquid && glassStyle != null) glassStyle.subtitleColor else colorScheme.onSurfaceVariant
+    val hairline = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f)
+    val janitorShape = RoundedCornerShape(26.dp)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left (+) button with round dark circle
+        // Left (+) button (keeps full Liquid Glass)
         Surface(
             modifier = Modifier
                 .size(42.dp)
+                .then(
+                    if (isLiquid && userSettings != null) {
+                        Modifier.liquidGlassBackdrop(
+                            userSettings = userSettings,
+                            shape = CircleShape,
+                            backdrop = backdrop,
+                            enableShadow = true
+                        )
+                    } else Modifier
+                )
+                .clip(CircleShape)
                 .clickable { onAttachClick() },
             shape = CircleShape,
-            color = Color(0xFF262629)
+            color = if (isLiquid) Color.Transparent else colorScheme.surface.copy(alpha = 0.96f),
+            border = if (isLiquid) null else BorderStroke(0.5.dp, hairline)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    Icons.Default.Add,
+                    Icons.Rounded.Add,
                     contentDescription = "Add",
-                    tint = Color(0xFFE5E7EB),
+                    tint = primaryText,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -501,12 +623,23 @@ fun JanitorAiInputBar(
 
         Spacer(modifier = Modifier.width(8.dp))
 
-        // Center Input capsule
+        // Center Input capsule (keeps full Liquid Glass)
         Surface(
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(22.dp),
-            color = Color(0xFF222328),
-            border = BorderStroke(0.5.dp, Color(0xFF33353E))
+            modifier = Modifier
+                .weight(1f)
+                .then(
+                    if (isLiquid && userSettings != null) {
+                        Modifier.liquidGlassBackdrop(
+                            userSettings = userSettings,
+                            shape = janitorShape,
+                            backdrop = backdrop,
+                            enableShadow = true
+                        )
+                    } else Modifier
+                ),
+            shape = janitorShape,
+            color = if (isLiquid) Color.Transparent else colorScheme.surface.copy(alpha = 0.96f),
+            border = if (isLiquid) null else BorderStroke(0.5.dp, hairline)
         ) {
             Row(
                 modifier = Modifier
@@ -519,38 +652,38 @@ fun JanitorAiInputBar(
                     onValueChange = onInputTextChange,
                     placeholder = {
                         Text(
-                            "Нажмите кнопку, чтобы отпр...",
-                            fontSize = 14.sp,
-                            color = Color(0xFF888B96),
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            text = "Сообщение...",
+                            fontSize = 14.5.sp,
+                            color = secondaryText.copy(alpha = 0.78f),
+                            maxLines = 1
                         )
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 38.dp, max = 90.dp),
+                        .heightIn(min = 38.dp, max = 96.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Color.Transparent,
                         unfocusedBorderColor = Color.Transparent,
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color(0xFFE5E7EB)
+                        focusedTextColor = primaryText,
+                        unfocusedTextColor = primaryText,
+                        cursorColor = colorScheme.primary
                     )
                 )
 
-                // Gauge / Speedometer reasoning icon inside capsule
                 Surface(
                     modifier = Modifier
                         .size(32.dp)
+                        .clip(CircleShape)
                         .clickable { onReasoningClick() },
                     shape = CircleShape,
-                    color = Color(0xFF333640)
+                    color = colorScheme.surfaceVariant.copy(alpha = if (isLight) 0.72f else 0.60f)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         ChatCustomIcons.JanitorGauge(
                             size = 18.dp,
-                            color = Color(0xFFD1D5DB)
+                            color = primaryText.copy(alpha = 0.85f)
                         )
                     }
                 }
@@ -559,29 +692,30 @@ fun JanitorAiInputBar(
 
         Spacer(modifier = Modifier.width(8.dp))
 
-        // Right Send button (purple round button with up arrow)
+        // Right Send / Stop button in theme accent
         Surface(
             modifier = Modifier
                 .size(42.dp)
+                .clip(CircleShape)
                 .clickable {
                     if (isAITyping) onStopGeneration() else onSend()
                 },
             shape = CircleShape,
-            color = if (isAITyping) MaterialTheme.colorScheme.error else Color(0xFF6B58A6) // Purple matching Janitor screenshot
+            color = if (isAITyping) colorScheme.errorContainer else colorScheme.primary
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (isAITyping) {
                     Icon(
-                        Icons.Default.Stop,
+                        Icons.Rounded.Stop,
                         contentDescription = "Stop",
-                        tint = Color.White,
+                        tint = colorScheme.error,
                         modifier = Modifier.size(20.dp)
                     )
                 } else {
                     Icon(
-                        Icons.Default.ArrowUpward,
+                        Icons.Rounded.ArrowUpward,
                         contentDescription = "Send",
-                        tint = Color.White,
+                        tint = colorScheme.onPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                 }

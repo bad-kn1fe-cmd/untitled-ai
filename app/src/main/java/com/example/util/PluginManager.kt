@@ -525,6 +525,20 @@ object PluginManager {
         }
     }
 
+    fun resetPluginState(id: String) {
+        ULuaEngine.clearPluginHooks(id)
+        try {
+            appContext?.getSharedPreferences("plugin_state_$id", Context.MODE_PRIVATE)?.edit()?.clear()?.apply()
+        } catch (_: Exception) {}
+        val target = _installedPlugins.value.firstOrNull { it.id == id }
+        if (target != null && target.isEnabled) {
+            executePlugin(target)
+            ULuaEngine.appendLog("🔄 Plugin [$id] state reset & restarted.")
+        } else {
+            ULuaEngine.appendLog("🔄 Plugin [$id] local state reset.")
+        }
+    }
+
     fun savePlugin(plugin: PluginItem) {
         val detectedPerms = detectPermissions(plugin.script)
         val enriched = plugin.copy(permissions = detectedPerms)

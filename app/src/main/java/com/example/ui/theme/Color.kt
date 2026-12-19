@@ -34,48 +34,27 @@ val SuccessGreen = Color(0xFF81C784)
 val ErrorRed = Color(0xFFF2B8B5)
 val WarningOrange = Color(0xFFFFB74D)
 
-val AccentPresets = listOf(
-    // Pastel & Soft
-    "Лаванда" to 0xFFD0BCFFL,
-    "Нежная Сакура" to 0xFFFFB7C5L,
-    "Розовая пудра" to 0xFFF472B6L,
-    "Сиреневый туман" to 0xFFC084FCL,
-    "Небесный пастель" to 0xFF93C5FDL,
-    "Мятный мусс" to 0xFFA7F3D0L,
-    "Персиковый шелк" to 0xFFFDE68AL,
-    "Коралловый крем" to 0xFFFDA4AFL,
-    "Мальва" to 0xFFCCC2DCL,
+val AccentButtonTextDark = Color(0xFF09090B)
 
-    // Cyber & Neon
-    "Неон Циан" to 0xFF00F5FFL,
-    "Электро-Фиолет" to 0xFF9333EAL,
-    "Неоновый Жёлтый" to 0xFFFFE600L,
-    "Лазерная Маджента" to 0xFFFF007FL,
-    "Токсичный Неон" to 0xFF00FF66L,
-    "Неоновый Оранж" to 0xFFFF5500L,
-    "Ультрамарин" to 0xFF2563EBL,
-    "Плазма" to 0xFFE11D48L,
-
-    // Vivid & Rich
-    "Индиго" to 0xFF6366F1L,
-    "Сапфир" to 0xFF3B82F6L,
-    "Морская волна" to 0xFF38BDF8L,
-    "Изумруд" to 0xFF10B981L,
-    "Мята" to 0xFF059669L,
-    "Бирюза" to 0xFF06B6D4L,
-    "Лайм" to 0xFF84CC16L,
-    "Янтарь" to 0xFFF59E0BL,
-    "Закат" to 0xFFFF6B4AL,
-    "Рубин" to 0xFFEF4444L,
-    "Сакура" to 0xFFF43F5EL,
-    "Маджента" to 0xFFD946EFL,
-
-    // Deep & Elegant
-    "Аметист" to 0xFF7C3AEDL,
-    "Глубокий Сапфир" to 0xFF1D4ED8L,
-    "Бордо" to 0xFF991B1BL,
-    "Золотой Песок" to 0xFFD97706L,
-    "Шоколад" to 0xFF78350FL,
-    "Сталь" to 0xFF64748BL,
-    "Обсидиан" to 0xFF3F3F46L
+data class AccentPreset(
+    val name: String,
+    val colorLong: Long,
+    val buttonTextLong: Long,
+    val noteRu: String,
+    val noteEn: String
 )
+
+val AccentPresetDetails = listOf(
+    AccentPreset("silver", 0xFFE4E4E7L, 0xFF09090BL, "универсальный строгий монохром", "versatile monochrome"),
+    AccentPreset("ice", 0xFFBAE6FDL, 0xFF09090BL, "чистый светло-голубой", "clean light blue"),
+    AccentPreset("mint", 0xFFA7F3D0L, 0xFF09090BL, "свежий мятно-зелёный", "fresh mint green"),
+    AccentPreset("coral", 0xFFFECDD3L, 0xFF09090BL, "мягкий красно-коралловый", "soft coral red"),
+    AccentPreset("cream", 0xFFFDE68AL, 0xFF09090BL, "тёплый кремово-золотой", "warm cream gold"),
+    AccentPreset("lavender", 0xFFDDD6FEL, 0xFF09090BL, "светлая лаванда", "soft lavender"),
+    AccentPreset("periwinkle", 0xFFC7D2FEL, 0xFF09090BL, "мягкий сине-сиреневый", "soft periwinkle"),
+    AccentPreset("aqua", 0xFFA5F3FCL, 0xFF09090BL, "спокойный бирюзовый", "calm aqua"),
+    AccentPreset("sage", 0xFFD9F99DL, 0xFF09090BL, "мягкий салатово-оливковый", "soft olive sage"),
+    AccentPreset("peach", 0xFFFED7AAL, 0xFF09090BL, "тёплый персиково-карамельный", "warm peach caramel")
+)
+
+val AccentPresets: List<Pair<String, Long>> = AccentPresetDetails.map { it.name to it.colorLong }

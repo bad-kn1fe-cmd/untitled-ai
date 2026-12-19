@@ -53,7 +53,7 @@ fun DeepSeekEmptyState(
 
         // Bot name
         Text(
-            text = character.name.ifBlank { "Bot name" },
+            text = character.uiName.ifBlank { "Bot name" },
             fontSize = 24.sp,
             fontWeight = FontWeight.Normal,
             color = Color.White,
@@ -161,7 +161,7 @@ fun CharacterAiEmptyState(
     ) {
         // Centered author subtitle
         Text(
-            text = "Автором  ${character.name.ifBlank { "имя бота" }}  является автор бота",
+            text = "Автором  ${character.uiName.ifBlank { "имя бота" }}  является автор бота",
             fontSize = 13.sp,
             color = Color(0xFFE5E7EB),
             textAlign = TextAlign.Center,
@@ -275,7 +275,7 @@ fun JanitorAiEmptyState(character: CharacterEntity) {
 
             Column {
                 Text(
-                    text = character.name.ifBlank { "имя бота" },
+                    text = character.uiName.ifBlank { "имя бота" },
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
                     color = Color.White

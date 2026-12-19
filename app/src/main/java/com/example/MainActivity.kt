@@ -75,6 +75,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.flowOf
 import com.example.ui.components.PillNavigationHotbar
+import com.example.ui.components.LocalLiquidBackdrop
+import com.example.ui.components.liquidGlassBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.example.ui.components.HalloweenPumpkinRainOverlay
 import com.example.ui.components.SnowfallOverlay
 import com.example.ui.components.FrameParallaxController
@@ -93,6 +97,7 @@ import com.example.ui.screens.personas.UserPersonaScreen
 import com.example.ui.screens.providers.ProvidersScreen
 import com.example.ui.screens.relationship.RelationshipHistoryScreen
 import com.example.ui.screens.settings.AppSettingsScreen
+import com.example.ui.screens.settings.DeveloperSettingsScreen
 import com.example.ui.screens.debug.GeminiDebugScreen
 import com.example.ui.studio.StudioLayoutManager
 import com.example.ui.studio.StudioModeScreen
@@ -110,10 +115,12 @@ import com.example.util.PluginOverlayHost
 import com.example.util.PluginUiHost
 import kotlinx.coroutines.flow.MutableStateFlow
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
 
+    protected open val isBubbleMode: Boolean = false
     private val viewModel: MainViewModel by viewModels()
     private val pendingTargetChatId = MutableStateFlow<Long?>(null)
+    private var currentForegroundChatId: Long? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,6 +128,9 @@ class MainActivity : ComponentActivity() {
         BackgroundGenerationManager.init(applicationContext)
         StudioLayoutManager.init(applicationContext)
         PluginManager.init(applicationContext)
+        if (isBubbleMode) {
+            viewModel.enableFastBubbleMode()
+        }
 
         handleTargetChatIntent(intent)
 
@@ -252,7 +262,7 @@ class MainActivity : ComponentActivity() {
 
                         val chatInputTopYPx by viewModel.chatInputTopYPx.collectAsStateWithLifecycle()
                         val appUpdateManifest by viewModel.appUpdateState.collectAsStateWithLifecycle()
-                        if (appUpdateManifest != null) {
+                        if (!isBubbleMode && appUpdateManifest != null) {
                             val manifest = appUpdateManifest!!
                             AlertDialog(
                                 onDismissRequest = {
@@ -346,7 +356,7 @@ class MainActivity : ComponentActivity() {
                      val warmedTabCount by viewModel.warmedTabCount.collectAsStateWithLifecycle()
                      val preloadChatShells by viewModel.preloadChatShells.collectAsStateWithLifecycle()
 
-                     if (!isLoading && !userSettings.isGeminiTutorialShown) {
+                     if (!isBubbleMode && !isLoading && !userSettings.isGeminiTutorialShown) {
                          com.example.ui.components.GeminiTutorialDialog(
                              initialStep = 0,
                              onDismiss = {
@@ -385,12 +395,22 @@ class MainActivity : ComponentActivity() {
                         val allChats by viewModel.allChats.collectAsStateWithLifecycle()
                         val personas by viewModel.personas.collectAsStateWithLifecycle()
                         val activePersona by viewModel.activePersona.collectAsStateWithLifecycle()
+                        val lorebooks by viewModel.lorebooks.collectAsStateWithLifecycle()
+                        val lorebookEntries by viewModel.lorebookEntries.collectAsStateWithLifecycle()
+                        val lorebookLinks by viewModel.lorebookLinks.collectAsStateWithLifecycle()
                         val providerProfiles by viewModel.providerProfiles.collectAsStateWithLifecycle()
                         val allStories by viewModel.allStories.collectAsStateWithLifecycle()
                         val storeState by viewModel.storeState.collectAsStateWithLifecycle()
                         val generatingChatIds by viewModel.generatingChatIds.collectAsStateWithLifecycle()
 
                         val activeChatId by viewModel.activeChatId.collectAsStateWithLifecycle()
+                        LaunchedEffect(activeChatId) {
+                            currentForegroundChatId = activeChatId
+                            BackgroundGenerationManager.updateForegroundChat(
+                                System.identityHashCode(this@MainActivity),
+                                activeChatId
+                            )
+                        }
                         val activeChat by viewModel.activeChat.collectAsStateWithLifecycle()
                         val activeCharacter by viewModel.activeCharacter.collectAsStateWithLifecycle()
                         val activeMessages by viewModel.activeMessages.collectAsStateWithLifecycle()
@@ -401,6 +421,17 @@ class MainActivity : ComponentActivity() {
                         val connectivityWarning by viewModel.connectivityWarning.collectAsStateWithLifecycle()
                         val returnedFailedMessageText by viewModel.returnedFailedMessageText.collectAsStateWithLifecycle()
                         val allComics by viewModel.allComics.collectAsStateWithLifecycle()
+
+                        val canPublishToGithub = userSettings.githubAccessToken.isNotBlank() &&
+                            userSettings.githubRepoWriteAccess
+                        val existingStoreBotNames = remember(storeState) {
+                            val currentStore = storeState
+                            if (currentStore is MainViewModel.StoreUiState.Success) {
+                                currentStore.catalog.characters.map { it.name.trim() }.toSet()
+                            } else {
+                                emptySet()
+                            }
+                        }
 
                         val isVaultHub = userSettings.uiVariant == "vault_hub"
                         val defaultStartPage = if (isVaultHub && userSettings.vaultHubStartTab == "chats") 1 else 0
@@ -521,7 +552,18 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        val rootBackdrop = rememberLayerBackdrop()
+                        CompositionLocalProvider(LocalLiquidBackdrop provides rootBackdrop) {
                         Box(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        if (userSettings.liquidGlassEnabled && !isChatVisibleOrAnimating) {
+                                            Modifier.layerBackdrop(rootBackdrop)
+                                        } else Modifier
+                                    )
+                            ) {
                             NavHost(
                                 navController = navController,
                                 startDestination = "characters",
@@ -670,6 +712,12 @@ class MainActivity : ComponentActivity() {
                                     onOpenPlugins = {
                                         navController.navigate("plugins") { launchSingleTop = true }
                                     },
+                                    onOpenLorebooks = {
+                                        navController.navigate("lorebooks") { launchSingleTop = true }
+                                    },
+                                    onOpenDeveloperSettings = {
+                                        navController.navigate("developer_settings") { launchSingleTop = true }
+                                    },
                                     onSwitchToClassic = {
                                         viewModel.updateUserSettings(userSettings.copy(uiVariant = "classic"))
                                     }
@@ -725,6 +773,7 @@ class MainActivity : ComponentActivity() {
                                                 onOpenGeminiDebug = { navController.navigate("gemini_debug") { launchSingleTop = true } },
                                                 onOpenVerityGame = { isVerityGameOpen = true },
                                                 onOpenPlugins = { navController.navigate("plugins") { launchSingleTop = true } },
+                                                onOpenDeveloperSettings = { navController.navigate("developer_settings") { launchSingleTop = true } },
                                                 isNewYearActive = isNewYearActive,
                                                 onBack = { navigateBackPagerTab() }
                                             )
@@ -860,6 +909,7 @@ class MainActivity : ComponentActivity() {
                                                 onOpenGeminiDebug = { navController.navigate("gemini_debug") { launchSingleTop = true } },
                                                 onOpenVerityGame = { isVerityGameOpen = true },
                                                 onOpenPlugins = { navController.navigate("plugins") { launchSingleTop = true } },
+                                                onOpenDeveloperSettings = { navController.navigate("developer_settings") { launchSingleTop = true } },
                                                 isNewYearActive = isNewYearActive,
                                                 onBack = { navigateBackPagerTab() }
                                             )
@@ -920,6 +970,12 @@ class MainActivity : ComponentActivity() {
                                         onSuccess = onDone,
                                         onError = onError
                                     )
+                                },
+                                canPublishToGithub = canPublishToGithub,
+                                githubUsername = userSettings.githubUsername,
+                                existingStoreBotNames = existingStoreBotNames,
+                                onPublishToGithub = { entity, commitMsg, onProgress ->
+                                    viewModel.publishCharacterToGitHub(entity, commitMsg, onProgress)
                                 },
                                 onSave = { saved ->
                                     viewModel.saveCharacter(saved) {
@@ -1023,6 +1079,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenGeminiDebug = { navController.navigate("gemini_debug") { launchSingleTop = true } },
                                 onOpenVerityGame = { isVerityGameOpen = true },
                                 onOpenPlugins = { navController.navigate("plugins") { launchSingleTop = true } },
+                                onOpenDeveloperSettings = { navController.navigate("developer_settings") { launchSingleTop = true } },
                                 isNewYearActive = isNewYearActive,
                                 onBack = { safePopBackStack() }
                             )
@@ -1032,6 +1089,29 @@ class MainActivity : ComponentActivity() {
                         composable("gemini_debug") {
                             GeminiDebugScreen(
                                 geminiProfiles = providerProfiles,
+                                onBack = { safePopBackStack() }
+                            )
+                        }
+
+                        // 7.2 Developer Settings Screen (Unlocked via 15 taps on "Untitled")
+                        composable("developer_settings") {
+                            val githubStatusMsg by viewModel.githubAccessStatusMessage.collectAsStateWithLifecycle()
+                            DeveloperSettingsScreen(
+                                settings = userSettings,
+                                githubBoxRepository = viewModel.githubBoxRepository,
+                                githubAccessStatusMessage = githubStatusMsg,
+                                storeState = storeState,
+                                localCharacters = characters,
+                                onUpdateSettings = { newSettings -> viewModel.updateUserSettings(newSettings) },
+                                onVerifyTokenAndSave = { token, clientId ->
+                                    viewModel.verifyGitHubTokenAndSave(token, clientId)
+                                },
+                                onRefreshAccess = { viewModel.refreshGitHubAccess() },
+                                onLogoutGitHub = { viewModel.logoutGitHub() },
+                                onRefreshStore = { viewModel.loadStoreCatalog(force = true) },
+                                onClearBoxCache = { viewModel.clearBoxJsonCache() },
+                                onReindexAllRag = { progress -> viewModel.reindexAllRagEmbeddings(progress) },
+                                onOpenGeminiDebug = { navController.navigate("gemini_debug") { launchSingleTop = true } },
                                 onBack = { safePopBackStack() }
                             )
                         }
@@ -1090,6 +1170,55 @@ class MainActivity : ComponentActivity() {
                             com.example.ui.screens.plugins.PluginsScreen(
                                 userSettings = userSettings,
                                 onUpdateSettings = { newSettings -> viewModel.updateUserSettings(newSettings) },
+                                onBack = { safePopBackStack() }
+                            )
+                        }
+
+                        // 12. Lorebooks List Screen
+                        composable("lorebooks") {
+                            com.example.ui.screens.lorebooks.LorebooksScreen(
+                                lorebooks = lorebooks,
+                                allEntries = lorebookEntries,
+                                onOpenLorebook = { bookId ->
+                                    navController.navigate("lorebook_editor/$bookId") { launchSingleTop = true }
+                                },
+                                onSaveLorebook = { book, onDone ->
+                                    viewModel.saveLorebook(book, onDone)
+                                },
+                                onDeleteLorebook = { book ->
+                                    viewModel.deleteLorebook(book)
+                                },
+                                onImportBytes = { bytes, fallbackName, onRes ->
+                                    viewModel.importLorebookFromBytes(bytes, fallbackName, onRes)
+                                },
+                                onImportJson = { json, fallbackName, onRes ->
+                                    viewModel.importLorebookFromJson(json, fallbackName, onRes)
+                                },
+                                onImportUrl = { url, onRes ->
+                                    viewModel.importLorebookFromUrl(url, onRes)
+                                },
+                                onExportJson = { book ->
+                                    viewModel.exportLorebookToJson(book)
+                                },
+                                onBack = { safePopBackStack() }
+                            )
+                        }
+
+                        // 13. Lorebook Editor Screen
+                        composable(
+                            route = "lorebook_editor/{lorebookId}",
+                            arguments = listOf(navArgument("lorebookId") { type = NavType.LongType })
+                        ) { backStackEntry ->
+                            val bookId = backStackEntry.arguments?.getLong("lorebookId") ?: 0L
+                            val currentBook = lorebooks.find { it.id == bookId }
+                            val currentEntries = lorebookEntries.filter { it.lorebookId == bookId }
+                            com.example.ui.screens.lorebooks.LorebookEditorScreen(
+                                lorebook = currentBook,
+                                entries = currentEntries,
+                                onSaveLorebook = { updated -> viewModel.saveLorebook(updated) },
+                                onSaveEntry = { entry -> viewModel.saveLorebookEntry(entry) },
+                                onDeleteEntry = { entry -> viewModel.deleteLorebookEntry(entry) },
+                                onExportJson = { book -> viewModel.exportLorebookToJson(book) },
                                 onBack = { safePopBackStack() }
                             )
                         }
@@ -1190,6 +1319,12 @@ class MainActivity : ComponentActivity() {
                                           onSuccess = onDone,
                                           onError = onError
                                       )
+                                  },
+                                  canPublishToGithub = canPublishToGithub,
+                                  githubUsername = userSettings.githubUsername,
+                                  existingStoreBotNames = existingStoreBotNames,
+                                  onPublishToGithub = { entity, commitMsg, onProgress ->
+                                      viewModel.publishCharacterToGitHub(entity, commitMsg, onProgress)
                                   },
                                   onSave = { saved ->
                                       viewModel.saveCharacter(saved) {
@@ -1565,6 +1700,32 @@ class MainActivity : ComponentActivity() {
                               onOpenRelationshipHistory = {
                                   if (hostChatId > 0L) activeChatSubScreen = "relationship_history"
                               },
+                              onOpenInBubble = if (!isBubbleMode) {
+                                  {
+                                      val chatId = hostChatId
+                                      val char = displayChar
+                                      if (chatId > 0L && char != null) {
+                                          val latestText = activeMessages.lastOrNull()?.content
+                                          BackgroundGenerationManager.openChatInBubble(
+                                              context = this@MainActivity,
+                                              chatId = chatId,
+                                              characterName = char.name,
+                                              characterAvatarUri = char.avatarUri,
+                                              previewText = latestText
+                                          )
+                                      }
+                                  }
+                              } else null,
+                              onOpenInFullApp = if (isBubbleMode) {
+                                  {
+                                      val fullIntent = Intent(this@MainActivity, MainActivity::class.java).apply {
+                                          flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                          if (hostChatId > 0L) putExtra("target_chat_id", hostChatId)
+                                      }
+                                      startActivity(fullIntent)
+                                      finish()
+                                  }
+                              } else null,
                               onAssistantCreateBot = { wishes, onDone, onError ->
                                   viewModel.generateBotFromPrompt(
                                       userWishes = wishes,
@@ -1663,6 +1824,17 @@ class MainActivity : ComponentActivity() {
                                           chat = resolvedSubChat,
                                           character = resolvedSubChar,
                                           providers = providerProfiles,
+                                          lorebooks = lorebooks,
+                                          linkedChatLorebookIds = lorebookLinks.filter { it.chatId == resolvedSubChat.id }.map { it.lorebookId }.toSet(),
+                                          linkedCharacterLorebookIds = lorebookLinks.filter { it.characterId == resolvedSubChar.id }.map { it.lorebookId }.toSet(),
+                                          onToggleChatLorebook = { bookId, linked ->
+                                              if (resolvedSubChat.id > 0L) {
+                                                  viewModel.linkLorebookToChat(bookId, resolvedSubChat.id, linked)
+                                              }
+                                          },
+                                          onOpenLorebooks = {
+                                              navController.navigate("lorebooks") { launchSingleTop = true }
+                                          },
                                           onSave = { updatedChat ->
                                               if (resolvedSubChat.id > 0L) viewModel.updateChat(updatedChat)
                                           },
@@ -1691,6 +1863,7 @@ class MainActivity : ComponentActivity() {
                               }
                           }
                       }
+                            }
 
                       // TOP SWIPEABLE CONNECTIVITY / REPOSITORY WARNING BANNER
                       AnimatedVisibility(
@@ -1706,6 +1879,7 @@ class MainActivity : ComponentActivity() {
                           val warningMsg = connectivityWarning ?: ""
                           var dragOffsetX by remember(warningMsg) { mutableStateOf(0f) }
                           var dragOffsetY by remember(warningMsg) { mutableStateOf(0f) }
+                          val warningShape = RoundedCornerShape(16.dp)
                           Surface(
                               modifier = Modifier
                                   .fillMaxWidth()
@@ -1730,12 +1904,22 @@ class MainActivity : ComponentActivity() {
                                               dragOffsetY += dragAmount.y
                                           }
                                       )
-                                  },
-                              shape = RoundedCornerShape(16.dp),
-                              color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.96f),
-                              tonalElevation = 8.dp,
-                              shadowElevation = 8.dp,
-                              border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                                  }
+                                  .then(
+                                      if (userSettings.liquidGlassEnabled && !isChatVisibleOrAnimating) {
+                                          Modifier.liquidGlassBackdrop(
+                                              userSettings = userSettings,
+                                              shape = warningShape,
+                                              surfaceTintOverride = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                                              enableShadow = true
+                                          )
+                                      } else Modifier
+                                  ),
+                              shape = warningShape,
+                              color = if (userSettings.liquidGlassEnabled && !isChatVisibleOrAnimating) Color.Transparent else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.96f),
+                              tonalElevation = if (userSettings.liquidGlassEnabled && !isChatVisibleOrAnimating) 0.dp else 8.dp,
+                              shadowElevation = if (userSettings.liquidGlassEnabled && !isChatVisibleOrAnimating) 0.dp else 8.dp,
+                              border = if (userSettings.liquidGlassEnabled && !isChatVisibleOrAnimating) null else BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
                           ) {
                               Row(
                                   modifier = Modifier
@@ -1798,7 +1982,9 @@ class MainActivity : ComponentActivity() {
                               animationMode = userSettings.hotbarAnimation,
                               showVerityButton = isVerityHotbarEnabled,
                               onOpenVerityGame = { isVerityGameOpen = true },
+                              showSnowCap = isNewYearActive,
                               onSwitchToTab = switchToPagerTab,
+                              userSettings = userSettings,
                               modifier = Modifier
                                   .studioElement("global_hotbar")
                                   .align(Alignment.BottomCenter)
@@ -1811,14 +1997,23 @@ class MainActivity : ComponentActivity() {
                       } else if (!showHotbar && isVerityHotbarEnabled && currentRoute == "characters" && !isStoreOverlayOpen && !isCharacterEditorOpen && !isChatOverlayOpen && chatTransitionProgress.value < 1f) {
                           Surface(
                               shape = CircleShape,
-                              color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                              tonalElevation = 10.dp,
-                              shadowElevation = 8.dp,
-                              border = BorderStroke(1.2.dp, Color(0xFFEAB308).copy(alpha = 0.5f)),
+                              color = if (userSettings.liquidGlassEnabled) Color.Transparent else MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                              tonalElevation = if (userSettings.liquidGlassEnabled) 0.dp else 10.dp,
+                              shadowElevation = if (userSettings.liquidGlassEnabled) 0.dp else 8.dp,
+                              border = if (userSettings.liquidGlassEnabled) null else BorderStroke(1.2.dp, Color(0xFFEAB308).copy(alpha = 0.5f)),
                               modifier = Modifier
                                   .align(Alignment.BottomCenter)
                                   .padding(bottom = 14.dp)
                                   .size(50.dp)
+                                  .then(
+                                      if (userSettings.liquidGlassEnabled) {
+                                          Modifier.liquidGlassBackdrop(
+                                              userSettings = userSettings,
+                                              shape = CircleShape,
+                                              enableShadow = true
+                                          )
+                                      } else Modifier
+                                  )
                                   .clip(CircleShape)
                                   .clickable {
                                       com.example.ui.components.HapticHelper.performLightHaptic(context, userSettings.naturalHapticsEnabled)
@@ -1883,11 +2078,63 @@ class MainActivity : ComponentActivity() {
                       SnowfallOverlay(
                           isActive = isNewYearActive && !isChatVisibleOrAnimating,
                           dropLimit = userSettings.pumpkinRainDropLimit,
-                          snowAlpha = userSettings.pumpkinRainAlpha
+                          snowAlpha = userSettings.pumpkinRainAlpha,
+                          isLightTheme = userSettings.wallpaperTone == "light"
                       )
 
+                      // 2026 Year Wrap: Trapdoor + Scared Gnome + Circus Curtains + Presentation
+                      val yearWrapStats by viewModel.yearWrap2026Stats.collectAsStateWithLifecycle()
+                      var isYearWrapReplayOpen by rememberSaveable { mutableStateOf(false) }
+                      val isOnMainHub = !isBubbleMode &&
+                          !isLoading &&
+                          currentRoute == "characters" &&
+                          !isChatVisibleOrAnimating &&
+                          !isStoreOverlayOpen &&
+                          !isCharacterEditorOpen
+
+                      LaunchedEffect(isOnMainHub, userSettings.yearWrap2026Watched, isYearWrapReplayOpen) {
+                          if (isOnMainHub && (!userSettings.yearWrap2026Watched || isYearWrapReplayOpen)) {
+                              viewModel.loadYearWrap2026Stats()
+                          }
+                      }
+
+                      if (isOnMainHub && userSettings.yearWrap2026Watched && !isYearWrapReplayOpen) {
+                          com.example.ui.components.YearWrapReplayButton(
+                              appLanguage = userSettings.appLanguage,
+                              onClick = {
+                                  com.example.ui.components.HapticHelper.performLightHaptic(context, userSettings.naturalHapticsEnabled)
+                                  isYearWrapReplayOpen = true
+                              },
+                              modifier = Modifier
+                                  .align(Alignment.TopEnd)
+                                  .statusBarsPadding()
+                                  .padding(top = 12.dp, end = 16.dp)
+                                  .zIndex(290f)
+                          )
+                      }
+
+                      if (isOnMainHub && (!userSettings.yearWrap2026Watched || isYearWrapReplayOpen)) {
+                          com.example.ui.components.YearWrap2026Overlay(
+                              stats = yearWrapStats,
+                              appLanguage = userSettings.appLanguage,
+                              startDirectlyWithCurtains = isYearWrapReplayOpen,
+                              onRefreshStats = { viewModel.loadYearWrap2026Stats() },
+                              onFinished = {
+                                  isYearWrapReplayOpen = false
+                                  if (!userSettings.yearWrap2026Watched) {
+                                      viewModel.updateUserSettings(
+                                          userSettings.copy(yearWrap2026Watched = true)
+                                      )
+                                  }
+                              },
+                              modifier = Modifier
+                                  .fillMaxSize()
+                                  .zIndex(310f)
+                          )
+                      }
+
                       // "What's New in 1.1.0" Dialog on First Launch after Update
-                      if (!isLoading && userSettings.lastSeenWhatsNewVersion != "1.1.0") {
+                      if (!isBubbleMode && !isLoading && userSettings.lastSeenWhatsNewVersion != "1.1.0") {
                           com.example.ui.components.WhatsNewDialog(
                               appLanguage = userSettings.appLanguage,
                               onConfirm = {
@@ -1898,7 +2145,7 @@ class MainActivity : ComponentActivity() {
 
                       // STARTUP PRELOADER OVERLAY: Keeps all tabs and chat shells hidden underneath while warming them up
                       AnimatedVisibility(
-                          visible = isLoading,
+                          visible = !isBubbleMode && isLoading,
                           enter = EnterTransition.None,
                           exit = fadeOut(tween(220)),
                           modifier = Modifier
@@ -1911,6 +2158,7 @@ class MainActivity : ComponentActivity() {
                           )
                       }
                     }
+                        }
                     }
                 }
             }
@@ -1920,12 +2168,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        BackgroundGenerationManager.setAppForegroundState(true)
+        BackgroundGenerationManager.onActivityResumed(
+            System.identityHashCode(this),
+            currentForegroundChatId
+        )
     }
 
     override fun onStop() {
         super.onStop()
-        BackgroundGenerationManager.setAppForegroundState(false)
+        BackgroundGenerationManager.onActivityStopped(System.identityHashCode(this))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1935,7 +2186,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleTargetChatIntent(intent: Intent?) {
-        val targetChatId = intent?.getLongExtra("target_chat_id", -1L) ?: -1L
+        val extraChatId = intent?.getLongExtra("target_chat_id", -1L) ?: -1L
+        val shortcutChatId = intent?.getStringExtra(Intent.EXTRA_SHORTCUT_ID)
+            ?.removePrefix("chat_")
+            ?.toLongOrNull()
+            ?: -1L
+        val dataChatId = intent?.data?.lastPathSegment?.toLongOrNull() ?: -1L
+        val targetChatId = listOf(extraChatId, shortcutChatId, dataChatId).firstOrNull { it > 0L } ?: -1L
         if (targetChatId > 0) {
             pendingTargetChatId.value = targetChatId
         }
@@ -2055,7 +2312,9 @@ private fun IsolatedHotbarHost(
     animationMode: String,
     showVerityButton: Boolean = false,
     onOpenVerityGame: () -> Unit = {},
+    showSnowCap: Boolean = false,
     onSwitchToTab: (Int) -> Unit,
+    userSettings: com.example.data.datastore.UserSettings,
     modifier: Modifier = Modifier
 ) {
     val currentHotbarRoute = if (uiVariant == "vault_hub") {
@@ -2093,6 +2352,8 @@ private fun IsolatedHotbarHost(
         animationMode = animationMode,
         showVerityButton = showVerityButton,
         onOpenVerityGame = onOpenVerityGame,
+        showSnowCap = showSnowCap,
+        userSettings = userSettings,
         modifier = modifier
     )
 }

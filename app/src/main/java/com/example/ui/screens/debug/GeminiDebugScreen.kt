@@ -64,8 +64,8 @@ fun GeminiDebugScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Gemini Debug", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Диагностика сетевого потока и chunks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("AI & Gemini Debug", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Диагностика провайдеров, TTFB, tok/s и chunks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 navigationIcon = {
@@ -407,9 +407,15 @@ private fun DiagnosticSummaryCard(session: GeminiDebugSession) {
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
+            MetricRow("Провайдер", session.providerType)
             MetricRow("Модель", session.model)
             MetricRow("Время начала", timeFormat.format(Date(session.startTimeMs)))
             MetricRow("HTTP Status", "${session.httpStatusCode ?: "ожидание..."}")
+            session.ttfbMs?.let { MetricRow("TTFB", "${it} ms") }
+            session.tokensPerSecond?.let { MetricRow("Скорость", String.format(Locale.US, "%.1f tok/s", it)) }
+            if (session.estimatedPromptTokens > 0) {
+                MetricRow("Prompt (~токены)", "~${session.estimatedPromptTokens}")
+            }
             MetricRow("Получено Chunks", "${session.chunksCount} шт")
             MetricRow("Получено символов", "${session.totalCharsReceived} симв.")
             MetricRow("Finish Reason", session.finishReason ?: "не указан")

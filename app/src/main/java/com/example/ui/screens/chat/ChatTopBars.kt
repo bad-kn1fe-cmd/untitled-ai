@@ -11,6 +11,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Create
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -22,10 +26,40 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.datastore.UserSettings
 import com.example.data.local.entity.CharacterEntity
 import com.example.data.local.entity.UserPersonaEntity
 import com.example.ui.components.AvatarImage
 import com.example.ui.components.ChatCustomIcons
+import com.example.ui.components.LocalLiquidBackdrop
+import com.example.ui.components.liquidGlassBackdrop
+
+@Composable
+private fun LiquidGlassTopBarContainer(
+    userSettings: UserSettings?,
+    content: @Composable (effectiveContainerColor: Color) -> Unit
+) {
+    val backdrop = LocalLiquidBackdrop.current
+    val isLiquid = userSettings?.liquidGlassEnabled == true && backdrop != null
+    if (isLiquid && userSettings != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlassBackdrop(
+                    userSettings = userSettings,
+                    shape = RoundedCornerShape(0.dp),
+                    backdrop = backdrop,
+                    blurScale = 0.9f,
+                    refractionScale = 0.45f,
+                    enableShadow = false
+                )
+        ) {
+            content(Color.Transparent)
+        }
+    } else {
+        content(Color.Unspecified)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -34,11 +68,13 @@ fun DeepSeekTopBar(
     glassContentColor: Color,
     onBack: () -> Unit,
     onMenuClick: () -> Unit,
-    onNewChatClick: () -> Unit
+    onNewChatClick: () -> Unit,
+    userSettings: UserSettings? = null
 ) {
+    LiquidGlassTopBarContainer(userSettings) { overrideBg ->
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = glassBg,
+            containerColor = if (overrideBg == Color.Transparent) Color.Transparent else glassBg,
             navigationIconContentColor = glassContentColor,
             actionIconContentColor = glassContentColor
         ),
@@ -58,19 +94,29 @@ fun DeepSeekTopBar(
         },
         navigationIcon = {
             IconButton(onClick = onBack) {
-                // Two horizontal parallel lines matching screenshot
-                ChatCustomIcons.TwoLines(color = glassContentColor)
+                ChatCustomIcons.TwoLines(color = glassContentColor.copy(alpha = 0.90f))
             }
         },
         actions = {
             IconButton(onClick = onNewChatClick) {
-                Icon(Icons.Default.AddCircleOutline, contentDescription = "New Chat", tint = glassContentColor)
+                Icon(
+                    imageVector = Icons.Outlined.Create,
+                    contentDescription = "New Chat",
+                    tint = glassContentColor.copy(alpha = 0.86f),
+                    modifier = Modifier.size(21.dp)
+                )
             }
             IconButton(onClick = onMenuClick) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = glassContentColor)
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "Menu",
+                    tint = glassContentColor.copy(alpha = 0.86f),
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -84,11 +130,13 @@ fun GeminiTopBar(
     onPersonaClick: () -> Unit,
     onOpenProviderPicker: () -> Unit,
     activeProviderName: String,
-    effectivePersona: UserPersonaEntity?
+    effectivePersona: UserPersonaEntity?,
+    userSettings: UserSettings? = null
 ) {
+    LiquidGlassTopBarContainer(userSettings) { overrideBg ->
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = glassBg,
+            containerColor = if (overrideBg == Color.Transparent) Color.Transparent else glassBg,
             titleContentColor = glassContentColor,
             navigationIconContentColor = glassContentColor,
             actionIconContentColor = glassContentColor
@@ -97,13 +145,13 @@ fun GeminiTopBar(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(CircleShape)
                     .combinedClickable(
                         onClick = { onOpenProviderPicker() },
                         onLongClick = onMenuClick,
                         onDoubleClick = onMenuClick
                     )
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = activeProviderName.ifBlank { "Gemini" },
@@ -142,15 +190,16 @@ fun GeminiTopBar(
                     )
                 } else {
                     Icon(
-                        Icons.Default.AccountCircle,
+                        Icons.Outlined.AccountCircle,
                         contentDescription = "Persona",
-                        modifier = Modifier.size(32.dp),
-                        tint = glassContentColor
+                        modifier = Modifier.size(28.dp),
+                        tint = glassContentColor.copy(alpha = 0.86f)
                     )
                 }
             }
         }
     )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -163,11 +212,13 @@ fun CharacterAiTopBar(
     onMenuClick: () -> Unit,
     onHistoryClick: () -> Unit,
     onPersonaClick: () -> Unit,
-    effectivePersona: UserPersonaEntity?
+    effectivePersona: UserPersonaEntity?,
+    userSettings: UserSettings? = null
 ) {
+    LiquidGlassTopBarContainer(userSettings) { overrideBg ->
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = glassBg,
+            containerColor = if (overrideBg == Color.Transparent) Color.Transparent else glassBg,
             titleContentColor = glassContentColor,
             navigationIconContentColor = glassContentColor,
             actionIconContentColor = glassContentColor
@@ -193,17 +244,17 @@ fun CharacterAiTopBar(
                     )
                 } else {
                     Icon(
-                        Icons.Default.AccountCircle,
+                        Icons.Outlined.AccountCircle,
                         contentDescription = null,
-                        modifier = Modifier.size(36.dp),
-                        tint = glassContentColor
+                        modifier = Modifier.size(34.dp),
+                        tint = glassContentColor.copy(alpha = 0.86f)
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = character.name.ifBlank { "имя бота" },
+                    text = character.uiName.ifBlank { "имя бота" },
                     fontSize = 17.sp,
-                    fontWeight = FontWeight.Normal,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = glassContentColor
@@ -212,19 +263,30 @@ fun CharacterAiTopBar(
         },
         navigationIcon = {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = glassContentColor)
+                Icon(
+                    imageVector = Icons.Rounded.ArrowBackIosNew,
+                    contentDescription = "Back",
+                    tint = glassContentColor,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         },
         actions = {
             IconButton(onClick = onHistoryClick) {
                 // Tilted book with ribbon bookmark icon
-                ChatCustomIcons.CaiBook(color = glassContentColor)
+                ChatCustomIcons.CaiBook(color = glassContentColor.copy(alpha = 0.88f))
             }
             IconButton(onClick = onMenuClick) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = glassContentColor)
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "Menu",
+                    tint = glassContentColor.copy(alpha = 0.88f),
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -235,18 +297,20 @@ fun JanitorAiTopBar(
     glassContentColor: Color,
     onBack: () -> Unit,
     onMenuClick: () -> Unit,
-    onOpenProviderPicker: () -> Unit
+    onOpenProviderPicker: () -> Unit,
+    userSettings: UserSettings? = null
 ) {
+    LiquidGlassTopBarContainer(userSettings) { overrideBg ->
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = glassBg,
+            containerColor = if (overrideBg == Color.Transparent) Color.Transparent else glassBg,
             titleContentColor = glassContentColor,
             navigationIconContentColor = glassContentColor,
             actionIconContentColor = glassContentColor
         ),
         title = {
             Text(
-                text = character.name.ifBlank { "имя бота" },
+                text = character.uiName.ifBlank { "имя бота" },
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Normal,
                 maxLines = 1,
@@ -268,24 +332,30 @@ fun JanitorAiTopBar(
         },
         actions = {
             Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF4C3B78), // Purple badge from Janitor AI screenshot
-                border = BorderStroke(1.dp, Color(0xFF7C66B8)),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                 modifier = Modifier
                     .padding(end = 4.dp)
+                    .clip(CircleShape)
                     .clickable { onOpenProviderPicker() }
             ) {
                 Text(
-                    text = "using untitled",
+                    text = "untitled",
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(0xFFECE6FF),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                 )
             }
             IconButton(onClick = onMenuClick) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = glassContentColor)
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "Menu",
+                    tint = glassContentColor.copy(alpha = 0.88f),
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     )
+    }
 }

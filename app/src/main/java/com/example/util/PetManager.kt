@@ -39,12 +39,18 @@ object PetManager {
 
     private var cachedCatalog: RemotePetCatalog? = null
 
+    fun invalidateCache() {
+        cachedCatalog = null
+    }
+
     fun getCachedPets(): List<RemotePetItem> {
         return cachedCatalog?.pets?.takeIf { it.isNotEmpty() } ?: DEFAULT_PETS
     }
 
-    suspend fun fetchPetCatalog(): RemotePetCatalog = withContext(Dispatchers.IO) {
-        cachedCatalog?.let { return@withContext it }
+    suspend fun fetchPetCatalog(force: Boolean = false): RemotePetCatalog = withContext(Dispatchers.IO) {
+        if (!force) {
+            cachedCatalog?.let { return@withContext it }
+        }
 
         for (targetUrl in PET_BOX_URLS) {
             var conn: HttpURLConnection? = null

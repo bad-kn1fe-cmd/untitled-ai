@@ -50,4 +50,17 @@ interface MessageDao {
 
     @Query("SELECT * FROM messages WHERE imageUrl IS NOT NULL AND imageUrl != '' ORDER BY timestamp DESC")
     suspend fun getAllGeneratedImagesList(): List<MessageEntity>
+
+    @Query("SELECT chatId, sender, LENGTH(content) AS contentLength, timestamp, (imageUrl IS NOT NULL AND imageUrl != '') AS hasImage, audioDurationSec, reaction FROM messages ORDER BY timestamp ASC")
+    suspend fun getAllMessageStats(): List<MessageStatRow>
 }
+
+data class MessageStatRow(
+    val chatId: Long,
+    val sender: String,
+    val contentLength: Int,
+    val timestamp: Long,
+    val hasImage: Boolean,
+    val audioDurationSec: Int,
+    val reaction: String?
+)

@@ -434,6 +434,165 @@ object ImageStorageHelper {
         }
     }
 
+    private fun detectImageMimeType(bytes: ByteArray, pathHint: String = ""): String {
+        if (bytes.size >= 8 &&
+            bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+        ) {
+            return "image/png"
+        }
+        if (bytes.size >= 12 &&
+            bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        ) {
+            return "image/webp"
+        }
+        if (bytes.size >= 3 &&
+            bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
+        ) {
+            return "image/jpeg"
+        }
+        val lower = pathHint.lowercase()
+        return when {
+            lower.endsWith(".png") -> "image/png"
+            lower.endsWith(".webp") -> "image/webp"
+            else -> "image/jpeg"
+        }
+    }
+
+    private fun encodeBytesToDataUrl(
+        bytes: ByteArray,
+        mimeHint: String,
+        preserveTransparency: Boolean,
+        maxDimension: Int
+    ): String? {
+        if (bytes.isEmpty()) return null
+        val maxRawBytes = 1_500_000
+        if (bytes.size <= maxRawBytes) {
+            val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            return "data:$mimeHint;base64,$base64"
+        }
+
+        // Re-encode oversized image down to maxDimension
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            return "data:$mimeHint;base64,$base64"
+        }
+
+        var sampleSize = 1
+        while (bounds.outWidth / (sampleSize * 2) >= maxDimension || bounds.outHeight / (sampleSize * 2) >= maxDimension) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = if (preserveTransparency || mimeHint == "image/png" || mimeHint == "image/webp") {
+                Bitmap.Config.ARGB_8888
+            } else {
+                Bitmap.Config.RGB_565
+            }
+        }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
+        val scale = (maxDimension.toFloat() / maxOf(decoded.width, decoded.height)).coerceAtMost(1f)
+        val finalBmp = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * scale).toInt().coerceAtLeast(1),
+                (decoded.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            decoded
+        }
+        val usePng = preserveTransparency || (mimeHint == "image/png" && finalBmp.hasAlpha())
+        return if (usePng) bitmapToPngBase64(finalBmp) else bitmapToJpegBase64(finalBmp, quality = 88)
+    }
+
+    fun uriOrPathToBase64DataUrl(
+        context: Context?,
+        source: String,
+        preserveTransparency: Boolean = false,
+        maxDimension: Int = 1024
+    ): String {
+        val clean = source.trim()
+        if (clean.isBlank()) return ""
+        if (clean.startsWith("drawable://")) return clean
+        if (isBase64Image(clean)) {
+            return if (clean.startsWith("data:")) clean else "data:image/jpeg;base64,$clean"
+        }
+
+        if (clean.startsWith("file://") || clean.startsWith("/")) {
+            return try {
+                val path = clean.removePrefix("file://")
+                val file = java.io.File(path)
+                if (!file.exists()) return clean
+                val bytes = file.readBytes()
+                val mime = detectImageMimeType(bytes, path)
+                encodeBytesToDataUrl(bytes, mime, preserveTransparency, maxDimension) ?: clean
+            } catch (_: Exception) {
+                clean
+            }
+        }
+
+        if (clean.startsWith("content://") && context != null) {
+            return try {
+                val uri = Uri.parse(clean)
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val resolverMime = context.contentResolver.getType(uri).orEmpty()
+                    val mime = if (resolverMime.startsWith("image/")) resolverMime else detectImageMimeType(bytes, clean)
+                    encodeBytesToDataUrl(bytes, mime, preserveTransparency, maxDimension) ?: clean
+                } else {
+                    if (preserveTransparency) {
+                        uriToPngBase64(context, uri, maxDimension) ?: clean
+                    } else {
+                        uriToBase64(context, uri, maxDimension, quality = 90) ?: clean
+                    }
+                }
+            } catch (_: Exception) {
+                clean
+            }
+        }
+
+        return clean
+    }
+
+    suspend fun resolveImageToBase64DataUrl(
+        context: Context?,
+        source: String,
+        preserveTransparency: Boolean = false,
+        maxDimension: Int = 1024
+    ): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val clean = source.trim()
+        if (clean.isBlank()) return@withContext ""
+        if (clean.startsWith("drawable://")) return@withContext clean
+        if (clean.startsWith("http://") || clean.startsWith("https://")) {
+            return@withContext try {
+                val client = okhttp3.OkHttpClient.Builder()
+                    .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
+                val req = okhttp3.Request.Builder()
+                    .url(clean)
+                    .header("User-Agent", "UntitledAI-App/1.0")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use clean
+                    val bytes = resp.body?.bytes() ?: return@use clean
+                    val contentType = resp.header("Content-Type")?.substringBefore(";")?.trim().orEmpty()
+                    val mime = if (contentType.startsWith("image/")) contentType else detectImageMimeType(bytes, clean)
+                    encodeBytesToDataUrl(bytes, mime, preserveTransparency, maxDimension) ?: clean
+                }
+            } catch (_: Exception) {
+                clean
+            }
+        }
+        uriOrPathToBase64DataUrl(context, clean, preserveTransparency, maxDimension)
+    }
+
     fun loadBitmapFromSource(context: Context, source: String, maxDimension: Int = 2048): Bitmap? {
         if (source.isBlank()) return null
         return try {

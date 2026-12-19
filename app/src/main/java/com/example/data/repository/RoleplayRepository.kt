@@ -19,6 +19,90 @@ class RoleplayRepository(private val db: AppDatabase) {
     val allStories: Flow<List<StoryEntity>> = db.storyDao().getAllStories()
     val allComics: Flow<List<ComicEntity>> = db.comicDao().getAllComics()
     val allRelationships: Flow<List<RelationshipTableEntity>> = db.relationshipDao().getAllRelationshipTablesFlow()
+    val allLorebooks: Flow<List<LorebookEntity>> = db.lorebookDao().getAllLorebooks()
+    val allLorebookEntries: Flow<List<LorebookEntryEntity>> = db.lorebookDao().getAllEntries()
+    val allLorebookLinks: Flow<List<LorebookLinkEntity>> = db.lorebookDao().getAllLinks()
+
+    suspend fun saveLorebook(lorebook: LorebookEntity): Long = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (lorebook.id == 0L) {
+            db.lorebookDao().insertLorebook(lorebook.copy(createdAt = now, updatedAt = now))
+        } else {
+            db.lorebookDao().updateLorebook(lorebook.copy(updatedAt = now))
+            lorebook.id
+        }
+    }
+
+    suspend fun saveLorebookWithEntries(
+        lorebook: LorebookEntity,
+        entries: List<LorebookEntryEntity>
+    ): Long = withContext(Dispatchers.IO) {
+        val bookId = saveLorebook(lorebook)
+        if (entries.isNotEmpty()) {
+            db.lorebookDao().insertEntries(entries.map { it.copy(id = 0L, lorebookId = bookId) })
+        }
+        bookId
+    }
+
+    suspend fun deleteLorebook(lorebook: LorebookEntity) = withContext(Dispatchers.IO) {
+        db.lorebookDao().deleteLorebook(lorebook)
+    }
+
+    suspend fun saveLorebookEntry(entry: LorebookEntryEntity): Long = withContext(Dispatchers.IO) {
+        val id = if (entry.id == 0L) {
+            db.lorebookDao().insertEntry(entry)
+        } else {
+            db.lorebookDao().updateEntry(entry)
+            entry.id
+        }
+        db.lorebookDao().getLorebookById(entry.lorebookId)?.let { book ->
+            db.lorebookDao().updateLorebook(book.copy(updatedAt = System.currentTimeMillis()))
+        }
+        id
+    }
+
+    suspend fun deleteLorebookEntry(entry: LorebookEntryEntity) = withContext(Dispatchers.IO) {
+        db.lorebookDao().deleteEntry(entry)
+        db.lorebookDao().getLorebookById(entry.lorebookId)?.let { book ->
+            db.lorebookDao().updateLorebook(book.copy(updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun linkLorebookToCharacter(lorebookId: Long, characterId: Long, linked: Boolean) = withContext(Dispatchers.IO) {
+        if (linked) {
+            val existing = db.lorebookDao().getLinksForCharacterList(characterId)
+            if (existing.none { it.lorebookId == lorebookId }) {
+                db.lorebookDao().insertLink(LorebookLinkEntity(lorebookId = lorebookId, characterId = characterId))
+            }
+        } else {
+            db.lorebookDao().unlinkFromCharacter(lorebookId, characterId)
+        }
+    }
+
+    suspend fun linkLorebookToChat(lorebookId: Long, chatId: Long, linked: Boolean) = withContext(Dispatchers.IO) {
+        if (linked) {
+            val existing = db.lorebookDao().getLinksForChatList(chatId)
+            if (existing.none { it.lorebookId == lorebookId }) {
+                db.lorebookDao().insertLink(LorebookLinkEntity(lorebookId = lorebookId, chatId = chatId))
+            }
+        } else {
+            db.lorebookDao().unlinkFromChat(lorebookId, chatId)
+        }
+    }
+
+    suspend fun getActiveLorebooksForChat(characterId: Long, chatId: Long): List<Pair<LorebookEntity, List<LorebookEntryEntity>>> =
+        withContext(Dispatchers.IO) {
+            val allBooks = db.lorebookDao().getAllLorebooksList().filter { it.isEnabled }
+            if (allBooks.isEmpty()) return@withContext emptyList()
+            val charLinkedIds = db.lorebookDao().getLinksForCharacterList(characterId).map { it.lorebookId }.toSet()
+            val chatLinkedIds = db.lorebookDao().getLinksForChatList(chatId).map { it.lorebookId }.toSet()
+            val activeBooks = allBooks.filter { book ->
+                book.isGlobal || book.id in charLinkedIds || book.id in chatLinkedIds
+            }
+            activeBooks.map { book ->
+                book to db.lorebookDao().getEntriesForLorebookList(book.id)
+            }
+        }
 
     suspend fun getActivePersona(): UserPersonaEntity? = db.userPersonaDao().getActivePersona()
 
@@ -59,8 +143,37 @@ class RoleplayRepository(private val db: AppDatabase) {
     fun getCharacterFlow(id: Long): Flow<CharacterEntity?> = db.characterDao().getCharacterFlow(id)
     suspend fun getCharacterById(id: Long): CharacterEntity? = db.characterDao().getCharacterById(id)
 
+    private suspend fun resolveUniqueCharacterNames(rawInputName: String, excludeId: Long): Pair<String, String> {
+        val cleanBase = rawInputName.trim().ifBlank { "Персонаж" }
+        val existingChars = db.characterDao().getAllCharactersList().filter { it.id != excludeId }
+        val takenNames = existingChars.map { it.name.trim().lowercase() }.toSet()
+        if (!takenNames.contains(cleanBase.lowercase())) {
+            return cleanBase to ""
+        }
+        var suffix = 1
+        while (takenNames.contains("$cleanBase $suffix".lowercase())) {
+            suffix++
+        }
+        return "$cleanBase $suffix" to cleanBase
+    }
+
     suspend fun saveCharacter(character: CharacterEntity): Long = withContext(Dispatchers.IO) {
-        val sanitized = character.copy(isAdult = true)
+        val rawUiName = character.displayName.ifBlank { character.name }.trim()
+        val (resolvedInternalName, resolvedDisplayName) = if (character.id == 0L) {
+            resolveUniqueCharacterNames(rawUiName, excludeId = -1L)
+        } else {
+            val existing = db.characterDao().getCharacterById(character.id)
+            if (existing != null && existing.uiName == rawUiName) {
+                existing.name to existing.displayName
+            } else {
+                resolveUniqueCharacterNames(rawUiName, excludeId = character.id)
+            }
+        }
+        val sanitized = character.copy(
+            name = resolvedInternalName,
+            displayName = resolvedDisplayName,
+            isAdult = true
+        )
         if (sanitized.id == 0L) {
             db.characterDao().insertCharacter(sanitized)
         } else {
@@ -76,7 +189,7 @@ class RoleplayRepository(private val db: AppDatabase) {
                         val userName = activePersona?.name?.ifBlank { "Пользователь" } ?: "Пользователь"
                         val formattedGreeting = RoleplayPromptBuilder.formatText(
                             sanitized.greetingMessage.ifBlank { "*Приветствует вас*" },
-                            sanitized.name,
+                            sanitized.uiName,
                             userName
                         )
                         db.messageDao().insertMessage(
@@ -461,6 +574,14 @@ class RoleplayRepository(private val db: AppDatabase) {
             }
         } else null
 
+        val activeLorebooks = getActiveLorebooksForChat(character.id, chatId)
+        val loreScanMessages = if (activeLorebooks.isNotEmpty()) {
+            db.messageDao().getRecentMessages(chatId, 20)
+                .filter { it.timestamp < targetMsg.timestamp || (it.id == targetMsg.id && it.sender == "user") }
+                .reversed()
+                .map { it.content }
+        } else emptyList()
+
         val systemPrompt = RoleplayPromptBuilder.buildSystemPrompt(
             character = character,
             chat = chat,
@@ -473,7 +594,9 @@ class RoleplayRepository(private val db: AppDatabase) {
             maxTokens = effectiveMaxTokens,
             userLastMessage = userLastMsgStr,
             queryEmbedding = queryEmbedding,
-            indexedChunks = indexedChunks
+            indexedChunks = indexedChunks,
+            lorebooksWithEntries = activeLorebooks,
+            recentMessagesForLorebook = loreScanMessages
         )
 
         // Fetch recent messages before this message timestamp
@@ -670,6 +793,11 @@ class RoleplayRepository(private val db: AppDatabase) {
             }
         } else null
 
+        val activeLorebooks = getActiveLorebooksForChat(character.id, chatId)
+        val loreScanMessages = if (activeLorebooks.isNotEmpty()) {
+            baseRecentMessages.takeLast(20).map { it.content }
+        } else emptyList()
+
         val systemPrompt = RoleplayPromptBuilder.buildSystemPrompt(
             character = character,
             chat = chat,
@@ -682,7 +810,9 @@ class RoleplayRepository(private val db: AppDatabase) {
             maxTokens = effectiveMaxTokens,
             userLastMessage = userLastMsgStr,
             queryEmbedding = queryEmbedding,
-            indexedChunks = indexedChunks
+            indexedChunks = indexedChunks,
+            lorebooksWithEntries = activeLorebooks,
+            recentMessagesForLorebook = loreScanMessages
         )
 
         val isEn = userSettings?.appLanguage.equals("en", ignoreCase = true)
@@ -691,8 +821,8 @@ class RoleplayRepository(private val db: AppDatabase) {
                 if (isEn) "[Continue explanation or answer from where you left off without repeating.]"
                 else "[Продолжай объяснение или ответ с того места, где остановился, без повторения сказанного.]"
             } else {
-                if (isEn) "[Continue narrative and dialogue from where you left off. Describe further actions, dialogue or events without repeating.]"
-                else "[Продолжай повествование и диалог с того места, где остановился. Опиши дальнейшие события, реплики или действия персонажа без повторения сказанного.]"
+                if (isEn) "[System / OOC: The user skipped their turn. Continue the scene naturally from where it left off without repeating. IMPORTANT: Do NOT assume the user's character is physically present nearby unless the recent context explicitly establishes they are there right now. Do NOT control, speak for, or invent actions or presence for the user's character.]"
+                else "[Система / OOC: Пользователь пропустил свой ход. Продолжай сцену естественно с того места, где она остановилась, без повторений. ВАЖНО: НЕ считай, что персонаж пользователя находится рядом, если это прямо не следует из текущего контекста сцены (если он ушёл, далеко или отсутствует — он остаётся вне сцены). НЕ управляй персонажем пользователя и НЕ выдумывай его присутствие, слова или действия.]"
             }
             val tempUserContinuationMsg = MessageEntity(
                 chatId = chatId,

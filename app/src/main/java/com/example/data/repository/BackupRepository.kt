@@ -456,6 +456,10 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
                             put("glassBlurRadius", currentSettings.glassBlurRadius.toDouble())
                             put("glassBorderGlow", currentSettings.glassBorderGlow)
                             put("glassSpecularIntensity", currentSettings.glassSpecularIntensity.toDouble())
+                            put("liquidGlassEnabled", currentSettings.liquidGlassEnabled)
+                            put("liquidGlassFrostType", currentSettings.liquidGlassFrostType)
+                            put("liquidGlassEffectStrength", currentSettings.liquidGlassEffectStrength.toDouble())
+                            put("liquidGlassChromaticAberration", currentSettings.liquidGlassChromaticAberration)
 
                             // 5. Adaptive Accent Tinting
                             put("accentTintIntensity", currentSettings.accentTintIntensity.toDouble())
@@ -947,6 +951,10 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
                     glassBlurRadius = settingsObj.optDouble("glassBlurRadius", currentSettings.glassBlurRadius.toDouble()).toFloat(),
                     glassBorderGlow = settingsObj.optBoolean("glassBorderGlow", currentSettings.glassBorderGlow),
                     glassSpecularIntensity = settingsObj.optDouble("glassSpecularIntensity", currentSettings.glassSpecularIntensity.toDouble()).toFloat(),
+                    liquidGlassEnabled = settingsObj.optBoolean("liquidGlassEnabled", currentSettings.liquidGlassEnabled),
+                    liquidGlassFrostType = settingsObj.optString("liquidGlassFrostType", currentSettings.liquidGlassFrostType),
+                    liquidGlassEffectStrength = settingsObj.optDouble("liquidGlassEffectStrength", currentSettings.liquidGlassEffectStrength.toDouble()).toFloat().coerceIn(0f, 1f),
+                    liquidGlassChromaticAberration = settingsObj.optBoolean("liquidGlassChromaticAberration", currentSettings.liquidGlassChromaticAberration),
 
                     // 5. Adaptive Accent Tinting
                     accentTintIntensity = settingsObj.optDouble("accentTintIntensity", currentSettings.accentTintIntensity.toDouble()).toFloat(),

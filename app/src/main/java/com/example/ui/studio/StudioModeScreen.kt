@@ -717,7 +717,7 @@ fun StudioChatScreenPreview(
 
                         AvatarImage(
                             uri = char.avatarUri,
-                            contentDescription = char.name,
+                            contentDescription = char.uiName,
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
@@ -727,7 +727,7 @@ fun StudioChatScreenPreview(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = char.name,
+                                text = char.uiName,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 maxLines = 1,
@@ -803,7 +803,7 @@ fun StudioChatScreenPreview(
                     ) {
                         AvatarImage(
                             uri = char.avatarUri,
-                            contentDescription = char.name,
+                            contentDescription = char.uiName,
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)
@@ -900,7 +900,7 @@ fun StudioChatScreenPreview(
                     ) {
                         AvatarImage(
                             uri = char.avatarUri,
-                            contentDescription = char.name,
+                            contentDescription = char.uiName,
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)

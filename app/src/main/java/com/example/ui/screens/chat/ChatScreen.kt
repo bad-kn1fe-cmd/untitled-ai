@@ -46,12 +46,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -68,6 +73,7 @@ import com.example.util.VoiceRecorderHelper
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -84,6 +90,9 @@ import com.example.data.datastore.UserSettings
 import com.example.data.local.AppDatabase
 import com.example.data.local.entity.*
 import com.example.ui.components.*
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.example.util.ImageStorageHelper
 import com.example.util.VideoAnalysisHelper
 import kotlinx.coroutines.Dispatchers
@@ -133,6 +142,8 @@ fun ChatScreen(
     ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onOpenChatSettings: () -> Unit,
     onOpenRelationshipHistory: () -> Unit,
+    onOpenInBubble: (() -> Unit)? = null,
+    onOpenInFullApp: (() -> Unit)? = null,
     onOpenComicsGallery: () -> Unit = {},
     onGeneratePhoto: (
         prompt: String,
@@ -193,6 +204,8 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     val voiceRecorder = remember { VoiceRecorderHelper(context) }
     DisposableEffect(Unit) {
@@ -540,6 +553,8 @@ fun ChatScreen(
         if (isPreloadedShell) {
             hasInitialScrolled = false
             isAutoScrollLockedToBottom = true
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
         } else if (allChatMessages.isNotEmpty() && !hasInitialScrolled) {
             isAutoScrollLockedToBottom = true
             listState.scrollToItem(bottomAnchorIndex.coerceAtLeast(0))
@@ -591,12 +606,15 @@ fun ChatScreen(
         }
     }
 
-    val isGlassEnabled = userSettings.glassmorphismEnabled
+    val isLiquidGlass = userSettings.liquidGlassEnabled && !isPreloadedShell
+    val isGlassEnabled = userSettings.glassmorphismEnabled || isLiquidGlass
     val isLightGlass = userSettings.wallpaperTone == "light"
     val glassAlpha = userSettings.glassAlpha.coerceIn(0.15f, 0.95f)
+    val glassStyle = rememberLiquidGlassStyle(userSettings)
 
     val glassBg = when {
         !isGlassEnabled -> MaterialTheme.colorScheme.surface.copy(alpha = if (userSettings.chatWallpaperPreset != "none") 0.65f else 1.0f)
+        isLiquidGlass -> glassStyle.surfaceTintColor
         isLightGlass -> Color(0xFFFFFFFF).copy(alpha = glassAlpha.coerceAtLeast(0.35f))
         else -> Color(0xFF141418).copy(alpha = glassAlpha)
     }
@@ -621,389 +639,72 @@ fun ChatScreen(
         else -> Color(0x33FFFFFF)
     }
 
+    val wallpaperBackdrop = rememberLayerBackdrop()
+    val chatChromeBackdrop = rememberLayerBackdrop()
+    val density = LocalDensity.current
+    var topBarAreaHeightPx by remember { mutableIntStateOf(0) }
+    var bottomBarAreaHeightPx by remember { mutableIntStateOf(0) }
+    val topBarAreaHeightDp = if (topBarAreaHeightPx > 0) with(density) { topBarAreaHeightPx.toDp() } else 96.dp
+    val bottomBarAreaHeightDp = if (bottomBarAreaHeightPx > 0) with(density) { bottomBarAreaHeightPx.toDp() } else 110.dp
+
     Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        ParallaxChatWallpaper(
-            preset = userSettings.chatWallpaperPreset,
-            customUri = userSettings.customWallpaperUri,
-            alpha = userSettings.chatWallpaperAlpha,
-            parallaxEnabled = userSettings.parallaxEnabled && !isPreloadedShell && !listState.isScrollInProgress,
-            liveVideoWallpaperEnabled = userSettings.liveVideoWallpaperEnabled && !isPreloadedShell,
-            liveVideoWallpaperUri = userSettings.liveVideoWallpaperUri.ifBlank { userSettings.customWallpaperUri }
-        )
-
-        // Halloween pumpkins falling BEHIND text and messages, never obscuring reading
-        if (isHalloweenActive && !isPreloadedShell) {
-            HalloweenPumpkinRainOverlay(
-                isActive = true,
-                dropLimit = userSettings.pumpkinRainDropLimit,
-                pumpkinAlpha = userSettings.pumpkinRainAlpha * 0.70f,
-                onBlackPumpkinTapped = onBlackPumpkinTapped
-            )
-        }
-
-        // New Year snowfall falling BEHIND text and messages
-        if (isNewYearActive && !isPreloadedShell) {
-            SnowfallOverlay(
-                isActive = true,
-                dropLimit = userSettings.pumpkinRainDropLimit,
-                snowAlpha = userSettings.pumpkinRainAlpha * 0.70f
-            )
-        }
-
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Transparent,
-            topBar = {
-                val providerName = activeProfile?.name ?: "Gemini"
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .combinedClickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                            onLongClick = { showMenu = true },
-                            onDoubleClick = { showMenu = true }
-                        )
-                ) {
-                    if (userSettings.chatInterfaceTheme == "deepseek") {
-                        DeepSeekTopBar(
-                            glassBg = glassBg,
-                            glassContentColor = glassContentColor,
-                            onBack = onBack,
-                            onMenuClick = { showMenu = true },
-                            onNewChatClick = {
-                                newChatTitleInput = (if (isEn) "Dialogue " else "Диалог ") + (allChatsForCharacter.size + 1)
-                                showNewChatDialog = true
-                            }
-                        )
-                    } else if (userSettings.chatInterfaceTheme == "gemini") {
-                        GeminiTopBar(
-                            glassBg = glassBg,
-                            glassContentColor = glassContentColor,
-                            onBack = onBack,
-                            onMenuClick = { showMenu = true },
-                            onPenClick = { showGeminiNewChatSheet = true },
-                            onPersonaClick = { showPersonaSheet = true },
-                            onOpenProviderPicker = { showProviderPickerDialog = true },
-                            activeProviderName = providerName,
-                            effectivePersona = effectivePersona
-                        )
-                    } else if (userSettings.chatInterfaceTheme == "characterai") {
-                        CharacterAiTopBar(
-                            character = character,
-                            glassBg = glassBg,
-                            glassContentColor = glassContentColor,
-                            onBack = onBack,
-                            onMenuClick = { showMenu = true },
-                            onHistoryClick = onOpenRelationshipHistory,
-                            onPersonaClick = { showPersonaSheet = true },
-                            effectivePersona = effectivePersona
-                        )
-                    } else if (userSettings.chatInterfaceTheme == "janitorai") {
-                        JanitorAiTopBar(
-                            character = character,
-                            glassBg = glassBg,
-                            glassContentColor = glassContentColor,
-                            onBack = onBack,
-                            onMenuClick = { showMenu = true },
-                            onOpenProviderPicker = { showProviderPickerDialog = true }
-                        )
-                    } else {
-                        TopAppBar(
-                            modifier = Modifier.studioElement("chat_top_bar"),
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = glassBg,
-                                titleContentColor = glassContentColor,
-                                navigationIconContentColor = glassContentColor,
-                                actionIconContentColor = glassContentColor
-                            ),
-                    title = {
-                        if (!isPreloadedShell && character.id > 0L) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .studioElement("chat_branch_selector")
-                                    .combinedClickable(
-                                        onClick = { showBranchesDialog = true },
-                                        onLongClick = { showMenu = true },
-                                        onDoubleClick = { showMenu = true }
-                                    )
-                            ) {
-                                AvatarImage(
-                                    uri = character.avatarUri,
-                                    contentDescription = character.name,
-                                    size = 40.dp,
-                                    frameUri = character.avatarFrameUri
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = character.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = glassContentColor
-                                        )
-                                        if (chat.isNsfwEnabled) {
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(4.dp),
-                                                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.2f)
-                                            ) {
-                                                Text(
-                                                    text = "18+",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.tertiary,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                                    fontSize = 9.sp
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Text(
-                                        text = if (isAITyping) (if (isFemboy) "печатает ответик... 🐾" else if (isEn) "is typing..." else "печатает...") else if (character.isAssistant && (chat.title.isBlank() || chat.title.startsWith("Диалог") || chat.title.startsWith("Dialogue") || chat.title == "Помощь и консультации")) (if (isFemboy) "Помощь и мурчалки 🐾" else if (isEn) "Help & Consultation" else "Помощь и консультации") else chat.title,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isAITyping) MaterialTheme.colorScheme.primary else glassSubtitleColor,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = if (isEn) "Back" else "Назад", tint = glassContentColor)
-                        }
-                    },
-                actions = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.studioElement("chat_action_menu")
-                    ) {
-                        // Persona selector icon button
-                        IconButton(onClick = { showPersonaSheet = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Face,
-                                contentDescription = if (isEn) "Chat Persona" else "Персона чата",
-                                tint = if (chat.personaId != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        // Single Three-dots Overflow Menu
-                        IconButton(onClick = { showMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = if (isEn) "Chat Menu" else "Меню чата")
-                        }
-                    }
-                }
-            )
-        }
-    }
-}
-) { padding ->
+        // Layer 1: Wallpaper + Message List captured into chatChromeBackdrop so floating TopBar, InputBar & FAB blur/refract messages passing behind them
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .then(if (isLiquidGlass) Modifier.layerBackdrop(chatChromeBackdrop) else Modifier)
         ) {
-            ChatDropdownMenu(
-                expanded = showMenu,
-                onDismissRequest = { showMenu = false },
-                isEn = isEn,
-                isFemboy = isFemboy,
-                effectivePersona = effectivePersona,
-                chat = chat,
-                character = character,
-                latestRelationship = latestRelationship,
-                onPersonaSheetOpen = { showPersonaSheet = true },
-                onBranchesDialogOpen = { showBranchesDialog = true },
-                onNewChatDialogOpen = {
-                    newChatTitleInput = (if (isEn) "Dialogue " else "Диалог ") + (allChatsForCharacter.size + 1)
-                    showNewChatDialog = true
-                },
-                onOpenRelationshipHistory = onOpenRelationshipHistory,
-                onNotesDialogOpen = {
-                    notesInput = chat.notes
-                    showNotesDialog = true
-                },
-                onSystemPromptDialogOpen = { showSystemPromptDialog = true },
-                onChatSettingsOpen = onOpenChatSettings,
-                onRagDebugDialogOpen = { showRagDebugDialog = true },
-                onClearChatDialogOpen = { showClearChatDialog = true },
-                onToggleArchiveChat = { onToggleArchiveChat(chat.id, !chat.isArchived) },
-                onFreeMemoryNewChat = { showContextFullArchiveDialog = true }
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (isLiquidGlass) Modifier.layerBackdrop(wallpaperBackdrop) else Modifier)
+            ) {
+                ParallaxChatWallpaper(
+                    preset = userSettings.chatWallpaperPreset,
+                    customUri = userSettings.customWallpaperUri,
+                    alpha = userSettings.chatWallpaperAlpha,
+                    parallaxEnabled = userSettings.parallaxEnabled && !isPreloadedShell && !listState.isScrollInProgress,
+                    liveVideoWallpaperEnabled = userSettings.liveVideoWallpaperEnabled && !isPreloadedShell,
+                    liveVideoWallpaperUri = userSettings.liveVideoWallpaperUri.ifBlank { userSettings.customWallpaperUri }
+                )
 
-            GeminiNewChatSheet(
-                visible = showGeminiNewChatSheet,
-                onDismissRequest = { showGeminiNewChatSheet = false },
-                isEn = isEn,
-                isFemboy = isFemboy,
-                characterName = character.name,
-                onNewChatClick = {
-                    newChatTitleInput = (if (isEn) "Dialogue " else "Диалог ") + (allChatsForCharacter.size + 1)
-                    showNewChatDialog = true
-                },
-                onFreeMemoryNewChatClick = {
-                    showContextFullArchiveDialog = true
-                },
-                onHistoryClick = {
-                    showBranchesDialog = true
-                },
-                onOpenAllSettingsClick = {
-                    showMenu = true
-                }
-            )
-
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Persona indicator banner (Classic theme only)
-                if (userSettings.chatInterfaceTheme == "classic") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .combinedClickable(
-                                    onClick = { showPersonaSheet = true },
-                                    onLongClick = { showMenu = true },
-                                    onDoubleClick = { showMenu = true }
-                                )
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    Icons.Default.Face,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                val personaTitle = if (isFemboy) "Масочка" else if (isEn) "Persona" else "Персона"
-                                val globalDefault = if (isFemboy) "Глобальная по умолчанию" else if (isEn) "Global Default" else "Глобальная по умолчанию"
-                                Text(
-                                    text = "$personaTitle: ${effectivePersona?.name ?: globalDefault}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (effectivePersona?.gender?.isNotBlank() == true) {
-                                    Text(
-                                        text = " • ${effectivePersona.gender}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = if (isFemboy) "Выбрать ▾" else if (isEn) "Select" else "Выбрать",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Icon(
-                                    Icons.Default.ArrowDropDown,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
+                // Halloween pumpkins falling BEHIND text and messages, never obscuring reading
+                if (isHalloweenActive && !isPreloadedShell) {
+                    HalloweenPumpkinRainOverlay(
+                        isActive = true,
+                        dropLimit = userSettings.pumpkinRainDropLimit,
+                        pumpkinAlpha = userSettings.pumpkinRainAlpha * 0.70f,
+                        onBlackPumpkinTapped = onBlackPumpkinTapped
+                    )
                 }
 
-                // Archived banner if active chat is in archive
-                if (chat.isArchived) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    Icons.Default.Archive,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Диалог находится в архиве",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
-                            FilledTonalButton(
-                                onClick = { onToggleArchiveChat(chat.id, false) },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier.height(32.dp)
-                            ) {
-                                Icon(Icons.Default.Unarchive, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Вернуть", fontSize = 11.sp)
-                            }
-                        }
-                    }
+                // New Year snowfall falling BEHIND text and messages
+                if (isNewYearActive && !isPreloadedShell) {
+                    SnowfallOverlay(
+                        isActive = true,
+                        dropLimit = userSettings.pumpkinRainDropLimit,
+                        snowAlpha = userSettings.pumpkinRainAlpha * 0.70f
+                    )
                 }
+            }
 
-                // Animated Relationship Alert Banner
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showRelationshipBanner && latestRelationship != null,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
+            // Message List spans full height so messages scroll cleanly underneath floating Liquid Glass top & input bars
+            CompositionLocalProvider(LocalLiquidBackdrop provides if (isLiquidGlass) wallpaperBackdrop else null) {
+                val lastVisibleId = allChatMessages.lastOrNull()?.id
+                val hasUserMessages = allChatMessages.any { it.sender == "user" }
+                val isCustomTheme = userSettings.chatInterfaceTheme != "classic"
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = topBarAreaHeightDp + 10.dp,
+                        bottom = bottomBarAreaHeightDp + 10.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (latestRelationship != null) {
-                        Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            com.example.ui.components.RelationshipCard(
-                                table = latestRelationship,
-                                isInitialExpanded = false,
-                                character = character,
-                                relationshipViewMode = userSettings.relationshipViewMode,
-                                customRelationshipTypesJson = userSettings.customRelationshipTypesJson,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-
-                // Message List Area
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    val lastVisibleId = allChatMessages.lastOrNull()?.id
-                    val hasUserMessages = allChatMessages.any { it.sender == "user" }
-                    val isCustomTheme = userSettings.chatInterfaceTheme != "classic"
-
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
                         // Ultra-lazy older messages loader so off-screen history stays unmounted
                         if (hasOlderHeader) {
                             item(key = "load_older_messages_header", contentType = "older_header") {
@@ -1174,28 +875,36 @@ fun ChatScreen(
                                     shrinkTowards = Alignment.Bottom
                                 )
                             ) {
-                                if (!streamingMessage.isNullOrBlank()) {
-                                    com.example.ui.components.StreamingMessageBubble(
-                                        characterName = character.name,
-                                        streamedText = streamingMessage,
-                                        avatarUri = if (userSettings.showAvatarInChat && userSettings.bubbleStyle != "novel") character.avatarUri else null,
-                                        appearanceMode = userSettings.botTextAppearanceMode,
-                                        typingSpeedMs = userSettings.botTypingSpeedMs,
-                                        onStop = {
-                                            isLocalAITyping = false
-                                            HapticHelper.performLightHaptic(context, userSettings.naturalHapticsEnabled)
-                                            onStopGeneration()
-                                        }
-                                    )
-                                } else {
-                                    TypingIndicator(
-                                        characterName = character.name,
-                                        onStop = {
-                                            isLocalAITyping = false
-                                            HapticHelper.performLightHaptic(context, userSettings.naturalHapticsEnabled)
-                                            onStopGeneration()
-                                        }
-                                    )
+                                androidx.compose.animation.AnimatedContent(
+                                    targetState = !streamingMessage.isNullOrBlank(),
+                                    transitionSpec = {
+                                        fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+                                    },
+                                    label = "typing_to_stream"
+                                ) { hasStream ->
+                                    if (hasStream && !streamingMessage.isNullOrBlank()) {
+                                        com.example.ui.components.StreamingMessageBubble(
+                                            characterName = character.uiName,
+                                            streamedText = streamingMessage,
+                                            avatarUri = if (userSettings.showAvatarInChat && userSettings.bubbleStyle != "novel") character.avatarUri else null,
+                                            appearanceMode = userSettings.botTextAppearanceMode,
+                                            typingSpeedMs = userSettings.botTypingSpeedMs,
+                                            onStop = {
+                                                isLocalAITyping = false
+                                                HapticHelper.performLightHaptic(context, userSettings.naturalHapticsEnabled)
+                                                onStopGeneration()
+                                            }
+                                        )
+                                    } else {
+                                        TypingIndicator(
+                                            characterName = character.uiName,
+                                            onStop = {
+                                                isLocalAITyping = false
+                                                HapticHelper.performLightHaptic(context, userSettings.naturalHapticsEnabled)
+                                                onStopGeneration()
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1206,128 +915,492 @@ fun ChatScreen(
                             Spacer(modifier = Modifier.height(14.dp))
                         }
                     }
+            } // end CompositionLocalProvider(wallpaperBackdrop)
+        } // end Layer 1 chatChromeBackdrop Box
 
-                    // ChatGPT-style User Prompt Dots Navigation Bar on the right side
-                    if (userPromptAnchors.isNotEmpty()) {
-                        val approxVisibleMsgIdx = (listState.firstVisibleItemIndex + 2 - bannerItemOffset).coerceAtLeast(0)
-                        val found = userPromptAnchors.indexOfLast { it.listIndex <= approxVisibleMsgIdx }
-                        val activeUserAnchorIdx = if (found >= 0) found else 0
+        // Layer 2: Floating Chrome (Top Bar, Prompt Dots, FAB, Input Bar) reading chatChromeBackdrop
+        CompositionLocalProvider(LocalLiquidBackdrop provides if (isLiquidGlass) chatChromeBackdrop else null) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                ChatDropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    isEn = isEn,
+                    isFemboy = isFemboy,
+                    effectivePersona = effectivePersona,
+                    chat = chat,
+                    character = character,
+                    latestRelationship = latestRelationship,
+                    onPersonaSheetOpen = { showPersonaSheet = true },
+                    onBranchesDialogOpen = { showBranchesDialog = true },
+                    onNewChatDialogOpen = {
+                        newChatTitleInput = (if (isEn) "Dialogue " else "Диалог ") + (allChatsForCharacter.size + 1)
+                        showNewChatDialog = true
+                    },
+                    onOpenRelationshipHistory = onOpenRelationshipHistory,
+                    onNotesDialogOpen = {
+                        notesInput = chat.notes
+                        showNotesDialog = true
+                    },
+                    onSystemPromptDialogOpen = { showSystemPromptDialog = true },
+                    onChatSettingsOpen = onOpenChatSettings,
+                    onRagDebugDialogOpen = { showRagDebugDialog = true },
+                    onClearChatDialogOpen = { showClearChatDialog = true },
+                    onToggleArchiveChat = { onToggleArchiveChat(chat.id, !chat.isArchived) },
+                    onFreeMemoryNewChat = { showContextFullArchiveDialog = true },
+                    onOpenInBubble = onOpenInBubble,
+                    onOpenInFullApp = onOpenInFullApp
+                )
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 6.dp)
+                GeminiNewChatSheet(
+                    visible = showGeminiNewChatSheet,
+                    onDismissRequest = { showGeminiNewChatSheet = false },
+                    isEn = isEn,
+                    isFemboy = isFemboy,
+                    characterName = character.uiName,
+                    onNewChatClick = {
+                        newChatTitleInput = (if (isEn) "Dialogue " else "Диалог ") + (allChatsForCharacter.size + 1)
+                        showNewChatDialog = true
+                    },
+                    onFreeMemoryNewChatClick = {
+                        showContextFullArchiveDialog = true
+                    },
+                    onHistoryClick = {
+                        showBranchesDialog = true
+                    },
+                    onOpenAllSettingsClick = {
+                        showMenu = true
+                    }
+                )
+
+                // ChatGPT-style User Prompt Dots Navigation Bar on the right side
+                if (userPromptAnchors.isNotEmpty()) {
+                    val approxVisibleMsgIdx = (listState.firstVisibleItemIndex + 2 - bannerItemOffset).coerceAtLeast(0)
+                    val found = userPromptAnchors.indexOfLast { it.listIndex <= approxVisibleMsgIdx }
+                    val activeUserAnchorIdx = if (found >= 0) found else 0
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(
+                                end = 6.dp,
+                                top = topBarAreaHeightDp,
+                                bottom = bottomBarAreaHeightDp
+                            )
+                    ) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = selectedDotPreviewText != null,
+                            enter = fadeIn() + scaleIn(),
+                            exit = fadeOut() + scaleOut()
                         ) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = selectedDotPreviewText != null,
-                                enter = fadeIn() + scaleIn(),
-                                exit = fadeOut() + scaleOut()
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-                                    shadowElevation = 4.dp,
-                                    modifier = Modifier.widthIn(max = 210.dp)
-                                ) {
-                                    Text(
-                                        text = selectedDotPreviewText ?: "",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-
                             Surface(
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
-                                shadowElevation = 2.dp
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier.widthIn(max = 210.dp)
                             ) {
-                                LazyColumn(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                                    modifier = Modifier.heightIn(max = 220.dp)
-                                ) {
-                                    itemsIndexed(
-                                        items = userPromptAnchors,
-                                        key = { _, anchor -> anchor.messageId }
-                                    ) { dotIdx, anchor ->
-                                        val isCurrentDot = dotIdx == activeUserAnchorIdx
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(width = 16.dp, height = if (isCurrentDot) 16.dp else 12.dp)
-                                                .clip(CircleShape)
-                                                .clickable {
-                                                    selectedDotPreviewText = "💬 #${dotIdx + 1}: ${anchor.previewText}"
-                                                    isAutoScrollLockedToBottom = false
-                                                    coroutineScope.launch {
-                                                        listState.animateScrollToItem(
-                                                            (anchor.listIndex + bannerItemOffset).coerceAtLeast(0)
-                                                        )
-                                                    }
+                                Text(
+                                    text = selectedDotPreviewText ?: "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                            shadowElevation = 2.dp
+                        ) {
+                            LazyColumn(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                modifier = Modifier.heightIn(max = 220.dp)
+                            ) {
+                                itemsIndexed(
+                                    items = userPromptAnchors,
+                                    key = { _, anchor -> anchor.messageId }
+                                ) { dotIdx, anchor ->
+                                    val isCurrentDot = dotIdx == activeUserAnchorIdx
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(width = 16.dp, height = if (isCurrentDot) 16.dp else 12.dp)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                selectedDotPreviewText = "💬 #${dotIdx + 1}: ${anchor.previewText}"
+                                                isAutoScrollLockedToBottom = false
+                                                coroutineScope.launch {
+                                                    listState.animateScrollToItem(
+                                                        (anchor.listIndex + bannerItemOffset).coerceAtLeast(0)
+                                                    )
                                                 }
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(
-                                                        width = if (isCurrentDot) 7.dp else 5.dp,
-                                                        height = if (isCurrentDot) 12.dp else 5.dp
-                                                    )
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(
-                                                        if (isCurrentDot) MaterialTheme.colorScheme.primary
-                                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                                    )
-                                            )
-                                        }
+                                            }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(
+                                                    width = if (isCurrentDot) 7.dp else 5.dp,
+                                                    height = if (isCurrentDot) 12.dp else 5.dp
+                                                )
+                                                .clip(RoundedCornerShape(50))
+                                                .background(
+                                                    if (isCurrentDot) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                )
+                                        )
                                     }
                                 }
                             }
                         }
                     }
+                }
 
-                    // Floating Scroll-To-Bottom button if scrolled up (memoized via derivedStateOf to prevent per-pixel recomposition)
-                    val showScrollToBottomFab = allChatMessages.isNotEmpty() && listState.canScrollForward
-                    
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showScrollToBottomFab,
-                        enter = fadeIn() + scaleIn(),
-                        exit = fadeOut() + scaleOut(),
+                // Floating Scroll-To-Bottom button above bottom input area
+                val showScrollToBottomFab = allChatMessages.isNotEmpty() && listState.canScrollForward
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showScrollToBottomFab,
+                    enter = fadeIn() + scaleIn(),
+                    exit = fadeOut() + scaleOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = bottomBarAreaHeightDp + 12.dp)
+                ) {
+                    SmallFloatingActionButton(
+                        onClick = { scrollToBottom(true) },
+                        containerColor = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
+                        contentColor = if (isLiquidGlass) glassContentColor else MaterialTheme.colorScheme.primary,
+                        elevation = if (isLiquidGlass) FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp) else FloatingActionButtonDefaults.elevation(),
+                        shape = CircleShape,
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 16.dp, bottom = 12.dp)
+                            .studioElement("chat_scroll_bottom_fab")
+                            .then(
+                                if (isLiquidGlass) {
+                                    Modifier.liquidGlassBackdrop(
+                                        userSettings = userSettings,
+                                        shape = CircleShape,
+                                        backdrop = chatChromeBackdrop,
+                                        enableShadow = true
+                                    )
+                                } else Modifier
+                            )
                     ) {
-                        SmallFloatingActionButton(
-                            onClick = {
-                                scrollToBottom(true)
-                            },
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
-                            contentColor = MaterialTheme.colorScheme.primary,
-                            shape = CircleShape,
-                            modifier = Modifier.studioElement("chat_scroll_bottom_fab")
+                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Вниз к последнему сообщению", modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                // Top Floating Area (TopBar + Persona Banner + Archived Banner + Relationship Banner)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .onGloballyPositioned { coords ->
+                            if (coords.size.height > 0 && coords.size.height != topBarAreaHeightPx) {
+                                topBarAreaHeightPx = coords.size.height
+                            }
+                        }
+                ) {
+                    val providerName = activeProfile?.name ?: "Gemini"
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                                onLongClick = { showMenu = true },
+                                onDoubleClick = { showMenu = true }
+                            )
+                    ) {
+                        if (userSettings.chatInterfaceTheme == "deepseek") {
+                            DeepSeekTopBar(
+                                glassBg = glassBg,
+                                glassContentColor = glassContentColor,
+                                onBack = onBack,
+                                onMenuClick = { showMenu = true },
+                                onNewChatClick = {
+                                    newChatTitleInput = (if (isEn) "Dialogue " else "Диалог ") + (allChatsForCharacter.size + 1)
+                                    showNewChatDialog = true
+                                },
+                                userSettings = if (isLiquidGlass) userSettings else null
+                            )
+                        } else if (userSettings.chatInterfaceTheme == "gemini") {
+                            GeminiTopBar(
+                                glassBg = glassBg,
+                                glassContentColor = glassContentColor,
+                                onBack = onBack,
+                                onMenuClick = { showMenu = true },
+                                onPenClick = { showGeminiNewChatSheet = true },
+                                onPersonaClick = { showPersonaSheet = true },
+                                onOpenProviderPicker = { showProviderPickerDialog = true },
+                                activeProviderName = providerName,
+                                effectivePersona = effectivePersona,
+                                userSettings = if (isLiquidGlass) userSettings else null
+                            )
+                        } else if (userSettings.chatInterfaceTheme == "characterai") {
+                            CharacterAiTopBar(
+                                character = character,
+                                glassBg = glassBg,
+                                glassContentColor = glassContentColor,
+                                onBack = onBack,
+                                onMenuClick = { showMenu = true },
+                                onHistoryClick = onOpenRelationshipHistory,
+                                onPersonaClick = { showPersonaSheet = true },
+                                effectivePersona = effectivePersona,
+                                userSettings = if (isLiquidGlass) userSettings else null
+                            )
+                        } else if (userSettings.chatInterfaceTheme == "janitorai") {
+                            JanitorAiTopBar(
+                                character = character,
+                                glassBg = glassBg,
+                                glassContentColor = glassContentColor,
+                                onBack = onBack,
+                                onMenuClick = { showMenu = true },
+                                onOpenProviderPicker = { showProviderPickerDialog = true },
+                                userSettings = if (isLiquidGlass) userSettings else null
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (isLiquidGlass) {
+                                            Modifier.liquidGlassBackdrop(
+                                                userSettings = userSettings,
+                                                shape = RoundedCornerShape(0.dp),
+                                                blurScale = 0.9f,
+                                                refractionScale = 0.45f,
+                                                enableShadow = false
+                                            )
+                                        } else Modifier
+                                    )
+                            ) {
+                                TopAppBar(
+                                    modifier = Modifier.studioElement("chat_top_bar"),
+                                    colors = TopAppBarDefaults.topAppBarColors(
+                                        containerColor = if (isLiquidGlass) Color.Transparent else glassBg,
+                                        titleContentColor = glassContentColor,
+                                        navigationIconContentColor = glassContentColor,
+                                        actionIconContentColor = glassContentColor
+                                    ),
+                                    title = {
+                                        if (!isPreloadedShell && character.id > 0L) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .studioElement("chat_branch_selector")
+                                                    .combinedClickable(
+                                                        onClick = { showBranchesDialog = true },
+                                                        onLongClick = { showMenu = true },
+                                                        onDoubleClick = { showMenu = true }
+                                                    )
+                                            ) {
+                                                AvatarImage(
+                                                    uri = character.avatarUri,
+                                                    contentDescription = character.uiName,
+                                                    size = 40.dp,
+                                                    frameUri = character.avatarFrameUri
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Column {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            text = character.uiName,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            color = glassContentColor
+                                                        )
+                                                        if (chat.isNsfwEnabled) {
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+                                                            ) {
+                                                                Text(
+                                                                    text = "18+",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.tertiary,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                                    fontSize = 9.sp
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = if (isAITyping) (if (isFemboy) "печатает ответик... 🐾" else if (isEn) "is typing..." else "печатает...") else if (character.isAssistant && (chat.title.isBlank() || chat.title.startsWith("Диалог") || chat.title.startsWith("Dialogue") || chat.title == "Помощь и консультации")) (if (isFemboy) "Помощь и мурчалки 🐾" else if (isEn) "Help & Consultation" else "Помощь и консультации") else chat.title,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isAITyping) MaterialTheme.colorScheme.primary else glassSubtitleColor,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
+                                    navigationIcon = {
+                                        IconButton(onClick = onBack) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ArrowBackIosNew,
+                                                contentDescription = if (isEn) "Back" else "Назад",
+                                                tint = glassContentColor,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    },
+                                    actions = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.studioElement("chat_action_menu")
+                                        ) {
+                                            if (userSettings.globalRagDebugEnabled) {
+                                                IconButton(onClick = { showRagDebugDialog = true }) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Analytics,
+                                                        contentDescription = if (isEn) "RAG Debug" else "RAG Дебаг",
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+
+                                            // Persona selector icon button
+                                            IconButton(onClick = { showPersonaSheet = true }) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Face,
+                                                    contentDescription = if (isEn) "Chat Persona" else "Персона чата",
+                                                    tint = if (chat.personaId != null) MaterialTheme.colorScheme.primary else glassContentColor.copy(alpha = 0.78f),
+                                                    modifier = Modifier.size(21.dp)
+                                                )
+                                            }
+
+                                            // Single Three-dots Overflow Menu
+                                            IconButton(onClick = { showMenu = true }) {
+                                                Icon(
+                                                    Icons.Default.MoreVert,
+                                                    contentDescription = if (isEn) "Chat Menu" else "Меню чата",
+                                                    tint = glassContentColor.copy(alpha = 0.85f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Archived banner if active chat is in archive
+                    if (chat.isArchived) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Вниз к последнему сообщению", modifier = Modifier.size(20.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Archive,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Диалог находится в архиве",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = { onToggleArchiveChat(chat.id, false) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Icon(Icons.Default.Unarchive, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Вернуть", fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    // Animated Relationship Alert Banner
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showRelationshipBanner && latestRelationship != null,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        if (latestRelationship != null) {
+                            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                                com.example.ui.components.RelationshipCard(
+                                    table = latestRelationship,
+                                    isInitialExpanded = false,
+                                    character = character,
+                                    relationshipViewMode = userSettings.relationshipViewMode,
+                                    customRelationshipTypesJson = userSettings.customRelationshipTypesJson,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }
 
+                // Bottom Floating Area (Quick Format Chips + Input Bar) above IME/NavigationBar
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .onGloballyPositioned { coords ->
+                            if (coords.size.height > 0 && coords.size.height != bottomBarAreaHeightPx) {
+                                bottomBarAreaHeightPx = coords.size.height
+                            }
+                        }
+                        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom))
+                ) {
                 // Quick Formatting / Assistant Quick Action Chips (Classic interface only)
                 val isAssistant = character.name.equals("Untitled Ассистент", ignoreCase = true)
                 if (userSettings.chatInterfaceTheme == "classic") {
+                    val chipsShape = if (isLiquidGlass) RoundedCornerShape(18.dp) else RoundedCornerShape(0.dp)
                     Surface(
-                        color = if (isGlassEnabled) glassBg.copy(alpha = (glassAlpha * 0.85f).coerceIn(0.20f, 0.92f)) else MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                        border = BorderStroke(0.5.dp, if (isGlassEnabled) glassBorderColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                        color = when {
+                            isLiquidGlass -> Color.Transparent
+                            isGlassEnabled -> glassBg.copy(alpha = (glassAlpha * 0.85f).coerceIn(0.20f, 0.92f))
+                            else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+                        },
+                        shape = chipsShape,
+                        border = if (isLiquidGlass) null else BorderStroke(0.5.dp, if (isGlassEnabled) glassBorderColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
                         modifier = Modifier
                             .studioElement("chat_format_chips")
                             .fillMaxWidth()
+                            .then(
+                                if (isLiquidGlass) {
+                                    Modifier
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        .liquidGlassBackdrop(
+                                            userSettings = userSettings,
+                                            shape = chipsShape,
+                                            blurScale = 0.85f,
+                                            refractionScale = 0.5f,
+                                            enableShadow = true
+                                        )
+                                } else Modifier
+                            )
                     ) {
                         LazyRow(
                             modifier = Modifier
@@ -1412,7 +1485,7 @@ fun ChatScreen(
                             } else {
                                 item {
                                     LiquidGlassPillButton(
-                                        text = "**${character.name}**",
+                                        text = "**${character.uiName}**",
                                         onClick = { inputText = insertAtCursor(inputText, "****", 2) },
                                         userSettings = userSettings,
                                         fontWeight = FontWeight.Bold
@@ -1438,20 +1511,39 @@ fun ChatScreen(
                     }
                 }
 
-                // Input Bar Container (Dock plate only in Classic theme; completely transparent in modern themes)
+                // Input Bar Container (Floating Liquid Glass capsule in Classic theme when Liquid Glass is active; dock plate otherwise)
                 val isClassicTheme = userSettings.chatInterfaceTheme == "classic"
+                val classicInputDockShape = when {
+                    isClassicTheme && isLiquidGlass -> RoundedCornerShape(26.dp)
+                    isClassicTheme && isGlassEnabled -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                    else -> RoundedCornerShape(0.dp)
+                }
                 Surface(
-                    color = if (isClassicTheme) glassBg else Color.Transparent,
-                    shape = if (isClassicTheme && isGlassEnabled) RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp) else RoundedCornerShape(0.dp),
-                    border = if (isClassicTheme && isGlassEnabled) BorderStroke(1.dp, glassBorderColor) else null,
+                    color = when {
+                        isClassicTheme && isLiquidGlass -> Color.Transparent
+                        isClassicTheme -> glassBg
+                        else -> Color.Transparent
+                    },
+                    shape = classicInputDockShape,
+                    border = if (isClassicTheme && isGlassEnabled && !isLiquidGlass) BorderStroke(0.5.dp, glassBorderColor) else null,
                     modifier = Modifier
                         .studioElement("chat_input_bar")
                         .fillMaxWidth()
+                        .then(
+                            if (isClassicTheme && isLiquidGlass) {
+                                Modifier
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .liquidGlassBackdrop(
+                                        userSettings = userSettings,
+                                        shape = classicInputDockShape,
+                                        enableShadow = true
+                                    )
+                            } else Modifier
+                        )
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding()
                     ) {
                         // Attachment Preview Banner (Photo or Video, up to 10)
                         if (isMediaProcessing) {
@@ -1620,6 +1712,7 @@ fun ChatScreen(
                                     amplitudes = recordingAmplitudes,
                                     recognizedText = recognizedSpeechText,
                                     accentColor = Color(userSettings.accentColorLong),
+                                    userSettings = if (isLiquidGlass) userSettings else null,
                                     onCancel = {
                                         voiceRecorder.cancelRecording()
                                         HapticHelper.performLightHaptic(context, userSettings.naturalHapticsEnabled)
@@ -1686,7 +1779,8 @@ fun ChatScreen(
                                             isLocalAITyping = false
                                             HapticHelper.performLightHaptic(context, userSettings.naturalHapticsEnabled)
                                             onStopGeneration()
-                                        }
+                                        },
+                                        userSettings = if (isLiquidGlass) userSettings else null
                                     )
                                 }
                                 "gemini" -> {
@@ -1707,7 +1801,8 @@ fun ChatScreen(
                                             isLocalAITyping = false
                                             HapticHelper.performLightHaptic(context, userSettings.naturalHapticsEnabled)
                                             onStopGeneration()
-                                        }
+                                        },
+                                        userSettings = if (isLiquidGlass) userSettings else null
                                     )
                                 }
                                 "characterai" -> {
@@ -1731,7 +1826,8 @@ fun ChatScreen(
                                             HapticHelper.performLightHaptic(context, userSettings.naturalHapticsEnabled)
                                             onStopGeneration()
                                         },
-                                        useMaterial3 = useMaterial3
+                                        useMaterial3 = useMaterial3,
+                                        userSettings = if (isLiquidGlass) userSettings else null
                                     )
                                 }
                                 "janitorai" -> {
@@ -1752,7 +1848,8 @@ fun ChatScreen(
                                             isLocalAITyping = false
                                             HapticHelper.performLightHaptic(context, userSettings.naturalHapticsEnabled)
                                             onStopGeneration()
-                                        }
+                                        },
+                                        userSettings = if (isLiquidGlass) userSettings else null
                                     )
                                 }
                                 else -> {
@@ -1788,7 +1885,12 @@ fun ChatScreen(
 
                                     DropdownMenu(
                                         expanded = showAttachMenu,
-                                        onDismissRequest = { showAttachMenu = false }
+                                        onDismissRequest = { showAttachMenu = false },
+                                        shape = RoundedCornerShape(20.dp),
+                                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 12.dp,
+                                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                                     ) {
                                         DropdownMenuItem(
                                             text = { Text(if (isFemboy) "Прикрепить фоточку" else if (isEn) "Attach Photo" else "Прикрепить фото") },
@@ -1802,7 +1904,10 @@ fun ChatScreen(
                                             onClick = {
                                                 showAttachMenu = false
                                                 imagePickerLauncher.launch("image/*")
-                                            }
+                                            },
+                                            modifier = Modifier
+                                                .padding(horizontal = 6.dp)
+                                                .clip(RoundedCornerShape(12.dp))
                                         )
                                         DropdownMenuItem(
                                             text = { Text(if (isFemboy) "Прикрепить видяшку" else if (isEn) "Attach Video" else "Прикрепить видео") },
@@ -1810,21 +1915,24 @@ fun ChatScreen(
                                                 Icon(
                                                     imageVector = Icons.Default.VideoFile,
                                                     contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.secondary
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             },
                                             onClick = {
                                                 showAttachMenu = false
                                                 videoPickerLauncher.launch("video/*")
-                                            }
+                                            },
+                                            modifier = Modifier
+                                                .padding(horizontal = 6.dp)
+                                                .clip(RoundedCornerShape(12.dp))
                                         )
                                         DropdownMenuItem(
-                                            text = { Text(if (isFemboy) "Голосовая реплика 🎙" else if (isEn) "Voice Message 🎙" else "Голосовое сообщение 🎙") },
+                                            text = { Text(if (isFemboy) "Голосовая реплика" else if (isEn) "Voice Message" else "Голосовое сообщение") },
                                             leadingIcon = {
                                                 Icon(
                                                     imageVector = Icons.Default.Mic,
                                                     contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             },
                                             onClick = {
@@ -1838,7 +1946,10 @@ fun ChatScreen(
                                                 } else {
                                                     recordAudioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
                                                 }
-                                            }
+                                            },
+                                            modifier = Modifier
+                                                .padding(horizontal = 6.dp)
+                                                .clip(RoundedCornerShape(12.dp))
                                         )
                                     }
                                 }
@@ -1879,10 +1990,10 @@ fun ChatScreen(
                                                 onChatInputTopYChanged?.invoke(topY)
                                             }
                                         },
-                                    shape = RoundedCornerShape(20.dp),
+                                    shape = RoundedCornerShape(24.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                        unfocusedBorderColor = if (isGlassEnabled) glassBorderColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                        focusedBorderColor = Color.Transparent,
+                                        unfocusedBorderColor = Color.Transparent,
                                         focusedContainerColor = glassInputBg,
                                         unfocusedContainerColor = glassInputBg,
                                         focusedTextColor = glassContentColor,
@@ -1934,10 +2045,10 @@ fun ChatScreen(
                                                 .background(MaterialTheme.colorScheme.primary)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.Send,
+                                                imageVector = Icons.Rounded.ArrowUpward,
                                                 contentDescription = if (isEn) "Send" else "Отправить",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(22.dp)
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(21.dp)
                                             )
                                         }
                                     } else {
@@ -1980,9 +2091,10 @@ fun ChatScreen(
                         }
                     }
                 }
-            }
-        }
-    }
+            } // end Bottom Floating Area
+            } // end Layer 2 inner Box
+        } // end CompositionLocalProvider(chatChromeBackdrop)
+    } // end ChatScreen root Box
     
     // RAG Debug Dialog
     if (showRagDebugDialog) {
@@ -2464,7 +2576,7 @@ fun ChatScreen(
         AlertDialog(
             onDismissRequest = { showMessageActionSheet = false },
             title = {
-                Text(if (isUserMsg) "Ваше сообщение" else "Реплика ${character.name}")
+                Text(if (isUserMsg) "Ваше сообщение" else "Реплика ${character.uiName}")
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2760,7 +2872,6 @@ fun ChatScreen(
                 }
             }
         )
-    }
     }
 
     // System Prompt Viewer Dialog
@@ -3340,7 +3451,7 @@ fun MessageItemView(
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text(
-                        text = if (isUser) "ВЫ" else character.name,
+                        text = if (isUser) "ВЫ" else character.uiName,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = if (isUser) Color(userSettings.accentColorLong) else MaterialTheme.colorScheme.primary
@@ -3955,17 +4066,26 @@ fun MessageItemView(
                     innerContent()
                 }
             } else {
+                val bubbleShape = if (isUser) {
+                    RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+                } else {
+                    RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
+                }
+                val isLightBubble = MaterialTheme.colorScheme.background.luminance() > 0.5f
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = bubbleShape,
                     color = if (isUser) {
-                        Color(userSettings.accentColorLong).copy(alpha = 0.12f)
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (isLightBubble) 0.16f else 0.18f)
                     } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        MaterialTheme.colorScheme.surface.copy(alpha = if (isLightBubble) 0.94f else 0.88f)
                     },
                     border = BorderStroke(
-                        1.dp,
-                        if (isUser) Color(userSettings.accentColorLong).copy(alpha = 0.35f)
-                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
+                        0.5.dp,
+                        if (isUser) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (isLightBubble) 0.24f else 0.28f)
+                        } else {
+                            if (isLightBubble) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.08f)
+                        }
                     ),
                     modifier = contentModifier
                 ) {

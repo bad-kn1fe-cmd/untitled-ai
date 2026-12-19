@@ -1,22 +1,142 @@
 package com.example.data.repository
 
+import android.content.Context
 import com.example.data.local.entity.CharacterEntity
+import com.example.util.ImageStorageHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
 object CharacterSerializer {
 
     /**
-     * Serializes a CharacterEntity to a portable JSON string.
+     * Serializes a CharacterEntity into a portable JSONObject (converting local images to Base64).
      */
-    fun exportToJson(character: CharacterEntity): String {
+    fun exportToJsonObject(character: CharacterEntity, context: Context? = null): JSONObject {
+        val avatarBase64 = ImageStorageHelper.uriOrPathToBase64DataUrl(
+            context = context,
+            source = character.avatarUri,
+            preserveTransparency = true,
+            maxDimension = 1024
+        )
+        val bannerBase64 = ImageStorageHelper.uriOrPathToBase64DataUrl(
+            context = context,
+            source = character.bannerUri,
+            preserveTransparency = false,
+            maxDimension = 1280
+        )
+        val greetingBannerBase64 = ImageStorageHelper.uriOrPathToBase64DataUrl(
+            context = context,
+            source = character.greetingBannerUri,
+            preserveTransparency = false,
+            maxDimension = 1280
+        )
+        val frameBase64 = ImageStorageHelper.uriOrPathToBase64DataUrl(
+            context = context,
+            source = character.avatarFrameUri,
+            preserveTransparency = true,
+            maxDimension = 1024
+        )
+        val refImagesArray = encodeReferenceImagesSync(character.referenceImages, context)
+        return buildCharacterCardJson(
+            character = character,
+            avatarValue = avatarBase64,
+            bannerValue = bannerBase64,
+            greetingBannerValue = greetingBannerBase64,
+            frameValue = frameBase64,
+            refImagesArray = refImagesArray
+        )
+    }
+
+    /**
+     * Async serializer that also resolves http(s) image URLs to Base64 off the main thread.
+     */
+    suspend fun exportToJsonObjectAsync(character: CharacterEntity, context: Context? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            val avatarBase64 = ImageStorageHelper.resolveImageToBase64DataUrl(
+                context = context,
+                source = character.avatarUri,
+                preserveTransparency = true,
+                maxDimension = 1024
+            )
+            val bannerBase64 = ImageStorageHelper.resolveImageToBase64DataUrl(
+                context = context,
+                source = character.bannerUri,
+                preserveTransparency = false,
+                maxDimension = 1280
+            )
+            val greetingBannerBase64 = ImageStorageHelper.resolveImageToBase64DataUrl(
+                context = context,
+                source = character.greetingBannerUri,
+                preserveTransparency = false,
+                maxDimension = 1280
+            )
+            val frameBase64 = ImageStorageHelper.resolveImageToBase64DataUrl(
+                context = context,
+                source = character.avatarFrameUri,
+                preserveTransparency = true,
+                maxDimension = 1024
+            )
+            val refImagesArray = JSONArray()
+            val rawRefs = try { JSONArray(character.referenceImages) } catch (_: Exception) { JSONArray() }
+            for (i in 0 until rawRefs.length()) {
+                val item = rawRefs.optString(i, "").trim()
+                if (item.isNotBlank()) {
+                    refImagesArray.put(
+                        ImageStorageHelper.resolveImageToBase64DataUrl(
+                            context = context,
+                            source = item,
+                            preserveTransparency = false,
+                            maxDimension = 1280
+                        )
+                    )
+                }
+            }
+            buildCharacterCardJson(
+                character = character,
+                avatarValue = avatarBase64,
+                bannerValue = bannerBase64,
+                greetingBannerValue = greetingBannerBase64,
+                frameValue = frameBase64,
+                refImagesArray = refImagesArray
+            )
+        }
+
+    private fun encodeReferenceImagesSync(referenceImagesJson: String, context: Context?): JSONArray {
+        val out = JSONArray()
+        val raw = try { JSONArray(referenceImagesJson) } catch (_: Exception) { JSONArray() }
+        for (i in 0 until raw.length()) {
+            val item = raw.optString(i, "").trim()
+            if (item.isNotBlank()) {
+                out.put(
+                    ImageStorageHelper.uriOrPathToBase64DataUrl(
+                        context = context,
+                        source = item,
+                        preserveTransparency = false,
+                        maxDimension = 1280
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    private fun buildCharacterCardJson(
+        character: CharacterEntity,
+        avatarValue: String,
+        bannerValue: String,
+        greetingBannerValue: String,
+        frameValue: String,
+        refImagesArray: JSONArray
+    ): JSONObject {
         val root = JSONObject()
         root.put("spec", "untitled_ai_character_card")
         root.put("spec_version", "1.0")
 
         val data = JSONObject()
         data.put("name", character.name)
-        data.put("avatar_uri", character.avatarUri)
+        data.put("avatar_uri", avatarValue)
         data.put("short_description", character.shortDescription)
         data.put("appearance", character.appearance)
         data.put("personality", character.personality)
@@ -27,12 +147,12 @@ object CharacterSerializer {
         data.put("age", character.age)
         data.put("birth_date", character.birthDate)
         data.put("knowledge_cards", try { JSONArray(character.knowledgeCards) } catch (_: Exception) { JSONArray() })
-        data.put("reference_images", try { JSONArray(character.referenceImages) } catch (_: Exception) { JSONArray() })
+        data.put("reference_images", refImagesArray)
         data.put("tags", try { JSONArray(character.tags) } catch (_: Exception) { JSONArray() })
         data.put("voice_style", character.voiceStyle)
         data.put("is_adult", character.isAdult)
-        data.put("banner_uri", character.bannerUri)
-        data.put("greeting_banner_uri", character.greetingBannerUri)
+        data.put("banner_uri", bannerValue)
+        data.put("greeting_banner_uri", greetingBannerValue)
         data.put("communication_formality", character.communicationFormality)
         data.put("starting_relationship", character.startingRelationship)
         data.put("custom_relationship", character.customRelationship)
@@ -42,19 +162,24 @@ object CharacterSerializer {
             data.put("relationship_board", try { JSONObject(character.relationshipBoardJson) } catch (_: Exception) { character.relationshipBoardJson })
         }
 
-        val frameBase64 = when {
-            character.avatarFrameUri.isBlank() -> ""
-            com.example.util.ImageStorageHelper.isBase64Image(character.avatarFrameUri) -> character.avatarFrameUri
-            character.avatarFrameUri.startsWith("file://") -> com.example.util.ImageStorageHelper.fileUriToPngBase64(character.avatarFrameUri) ?: character.avatarFrameUri
-            else -> character.avatarFrameUri
-        }
-        data.put("avatar_frame", frameBase64)
-        data.put("avatar_frame_base64", frameBase64)
+        data.put("avatar_frame", frameValue)
+        data.put("avatar_frame_base64", frameValue)
 
         data.put("by", character.author.ifBlank { "UntitledAI" })
 
         root.put("data", data)
-        return root.toString(2)
+        return root
+    }
+
+    /**
+     * Serializes a CharacterEntity to a portable JSON string.
+     */
+    fun exportToJson(character: CharacterEntity, context: Context? = null): String {
+        return exportToJsonObject(character, context).toString(2)
+    }
+
+    suspend fun exportToJsonAsync(character: CharacterEntity, context: Context? = null): String {
+        return exportToJsonObjectAsync(character, context).toString(2)
     }
 
     /**
@@ -63,6 +188,7 @@ object CharacterSerializer {
     fun importFromJson(jsonString: String, context: android.content.Context? = null): Result<CharacterEntity> {
         return try {
             val root = JSONObject(jsonString)
+            BoxJsonParser.normalizeCardObject(root)
             val data = if (root.has("data") && root.optJSONObject("data") != null) {
                 root.getJSONObject("data")
             } else {
@@ -135,7 +261,7 @@ object CharacterSerializer {
             }
 
             val author = data.optString("by", data.optString("author", data.optString("creator", "UntitledAI"))).ifBlank { "UntitledAI" }
-            val rawAvatarUri = data.optString("avatar_uri", data.optString("avatar", "")).trim()
+            val rawAvatarUri = firstNonBlank(data, "avatar_uri", "avatar_base64", "avatar")
             val finalAvatarUri = when {
                 rawAvatarUri.isBlank() || rawAvatarUri.equals("null", ignoreCase = true) -> {
                     "drawable://app_logo_black"
@@ -148,7 +274,7 @@ object CharacterSerializer {
                 }
             }
 
-            val rawBannerUri = data.optString("banner_uri", "").trim()
+            val rawBannerUri = firstNonBlank(data, "banner_uri", "banner_base64", "banner_url", "banner")
             val finalBannerUri = when {
                 context != null && com.example.util.ImageStorageHelper.isBase64Image(rawBannerUri) -> {
                     com.example.util.ImageStorageHelper.saveBase64ImageFile(context, rawBannerUri, "banners") ?: rawBannerUri
@@ -156,7 +282,14 @@ object CharacterSerializer {
                 else -> rawBannerUri
             }
 
-            val rawGreetingBannerUri = data.optString("greeting_banner_uri", "").trim()
+            val rawGreetingBannerUri = firstNonBlank(
+                data,
+                "greeting_banner_uri",
+                "greeting_banner_base64",
+                "welcome_banner_uri",
+                "greeting_banner_url",
+                "greeting_banner"
+            )
             val finalGreetingBannerUri = when {
                 context != null && com.example.util.ImageStorageHelper.isBase64Image(rawGreetingBannerUri) -> {
                     com.example.util.ImageStorageHelper.saveBase64ImageFile(context, rawGreetingBannerUri, "banners") ?: rawGreetingBannerUri
@@ -164,7 +297,7 @@ object CharacterSerializer {
                 else -> rawGreetingBannerUri
             }
 
-            val rawFrameUri = data.optString("avatar_frame_base64", data.optString("avatar_frame", "")).trim()
+            val rawFrameUri = firstNonBlank(data, "avatar_frame_base64", "avatar_frame_uri", "avatar_frame", "frame_uri")
             val finalFrameUri = when {
                 rawFrameUri.isBlank() || rawFrameUri.equals("null", ignoreCase = true) -> ""
                 context != null && com.example.util.ImageStorageHelper.isBase64Image(rawFrameUri) -> {
@@ -220,5 +353,15 @@ object CharacterSerializer {
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun firstNonBlank(obj: JSONObject, vararg keys: String): String {
+        for (key in keys) {
+            val value = obj.optString(key, "").trim()
+            if (value.isNotBlank() && !value.equals("null", ignoreCase = true)) {
+                return value
+            }
+        }
+        return ""
     }
 }

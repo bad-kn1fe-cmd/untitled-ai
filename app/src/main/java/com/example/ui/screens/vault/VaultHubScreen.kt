@@ -1,6 +1,7 @@
 package com.example.ui.screens.vault
 
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,34 +12,62 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.PersonAddAlt1
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.data.datastore.CustomChatFolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.datastore.UserSettings
 import com.example.data.local.entity.AiProviderProfileEntity
 import com.example.data.local.entity.CharacterEntity
@@ -60,29 +90,17 @@ import com.example.ui.components.AvatarImage
 import com.example.ui.components.FontPickerDialog
 import com.example.ui.components.AdaptiveIconText
 import com.example.ui.components.AdaptiveUiIcon
+import com.example.ui.components.liquidGlassBackdrop
+import com.example.ui.components.rememberLiquidGlassStyle
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import com.example.ui.screens.characters.ChatSelectionDialog
 import com.example.ui.viewmodels.MainViewModel
 import com.example.ui.viewmodels.MainViewModel.StoreUiState
 import kotlinx.coroutines.launch
 import org.json.JSONArray
-
-data class VaultBannerItem(
-    val title: String,
-    val subtitle: String,
-    val buttonText: String,
-    val icon: ImageVector,
-    val badge: String,
-    val gradientColors: List<Color>,
-    val onClick: () -> Unit
-)
-
-data class QuickActionItem(
-    val title: String,
-    val icon: ImageVector,
-    val containerColor: Color,
-    val iconTint: Color,
-    val onClick: () -> Unit
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,10 +131,12 @@ fun VaultHubScreen(
     onDeleteCharacter: (CharacterEntity) -> Unit,
     onOpenProviders: () -> Unit,
     onOpenPlugins: () -> Unit = {},
+    onOpenLorebooks: () -> Unit = {},
     onOpenPersonas: () -> Unit,
     onOpenStore: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenBackup: () -> Unit,
+    onOpenDeveloperSettings: () -> Unit = {},
     onSwitchToClassic: () -> Unit,
     selectedTab: Int? = null,
     fixedTab: Int? = null,
@@ -125,6 +145,9 @@ fun VaultHubScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    var untitledTapCount by remember { mutableIntStateOf(0) }
+    var lastUntitledTapTimeMs by remember { mutableLongStateOf(0L) }
+    var activeDevTapToast by remember { mutableStateOf<Toast?>(null) }
     
     val initialTab = remember(userSettings.vaultHubStartTab) {
         if (userSettings.vaultHubStartTab == "chats") 1 else 0
@@ -137,7 +160,10 @@ fun VaultHubScreen(
     }
 
     var searchQuery by remember { mutableStateOf("") }
-    var selectedTagFilter by remember { mutableStateOf<String?>(null) }
+    var pageSize by rememberSaveable { mutableIntStateOf(5) }
+    var currentPage by rememberSaveable { mutableIntStateOf(0) }
+    var showPageSizeMenu by remember { mutableStateOf(false) }
+    var showCreateMenu by remember { mutableStateOf(false) }
     var inspectBot by remember { mutableStateOf<StoreBotItem?>(null) }
     var downloadingBotName by remember { mutableStateOf<String?>(null) }
     var showFontDialog by remember { mutableStateOf(false) }
@@ -184,6 +210,15 @@ fun VaultHubScreen(
             onSelectWallpaperTone = { tone ->
                 onUpdateSettings(userSettings.copy(wallpaperTone = tone))
             },
+            liquidGlassEnabled = userSettings.liquidGlassEnabled,
+            onToggleLiquidGlass = { enabled ->
+                onUpdateSettings(
+                    userSettings.copy(
+                        liquidGlassEnabled = enabled,
+                        glassmorphismEnabled = if (enabled) true else userSettings.glassmorphismEnabled
+                    )
+                )
+            },
             onDismiss = { showFontDialog = false }
         )
     }
@@ -203,57 +238,13 @@ fun VaultHubScreen(
         )
     }
 
+    var chatSortMode by rememberSaveable { mutableStateOf("recent") } // "recent", "name", "newest"
+    var showChatSortMenu by remember { mutableStateOf(false) }
+    var createFolderTrigger by remember { mutableIntStateOf(0) }
+
     val appLang = com.example.util.LocalAppLanguage.current
     val isEn = appLang.equals("en", ignoreCase = true)
     val isFemboy = appLang.equals("femboy", ignoreCase = true)
-
-    // Hero banners
-    val banners = remember(isEn, isFemboy) {
-        listOf(
-            VaultBannerItem(
-                title = if (isFemboy) "Конструктор милашек" else if (isEn) "Character Studio" else "Конструктор Персонажей",
-                subtitle = if (isFemboy) "Создайте уникального фембойчика с характером и чулочками" else if (isEn) "Create a unique AI character with personality, backstory, and banner" else "Создайте уникального бота с характером, прописанным лором, тоном и баннером",
-                buttonText = if (isFemboy) "Создать ботика" else if (isEn) "Create Bot" else "Создать бота",
-                icon = Icons.Default.Add,
-                badge = if (isEn) "STUDIO" else "СТУДИЯ",
-                gradientColors = listOf(Color(0xFF6B21A8), Color(0xFF3B0764)),
-                onClick = onCreateCharacter
-            ),
-            VaultBannerItem(
-                title = if (isEn) "Cerebras & Grok API" else "Cerebras & Grok API",
-                subtitle = if (isEn) "Models like gpt-oss-120b, Llama 3.3 70B, Grok and OpenRouter with diagnostic tools" else "Модели gpt-oss-120b, Llama 3.3 70B, Grok и OpenRouter с диагностикой запросов",
-                buttonText = if (isEn) "Configure API" else "Настроить API",
-                icon = Icons.Default.Bolt,
-                badge = if (isEn) "AI ENGINES" else "НЕЙРОСЕТИ",
-                gradientColors = listOf(Color(0xFFB45309), Color(0xFF78350F)),
-                onClick = onOpenProviders
-            ),
-            VaultBannerItem(
-                title = if (isFemboy) "Масочки пользователя" else if (isEn) "User Personas" else "Пользовательские Персоны",
-                subtitle = if (isFemboy) "Настройте ваш собственный профиль и масочку для диалогов" else if (isEn) "Customize your own profile, name, and appearance for realistic roleplay" else "Настройте ваш собственный профиль и маску для реалистичного отыгрыша в диалогах",
-                buttonText = if (isFemboy) "Мои масочки" else if (isEn) "My Personas" else "Мои персоны",
-                icon = Icons.Default.Person,
-                badge = if (isEn) "ROLEPLAY" else "ОТЫГРЫШ",
-                gradientColors = listOf(Color(0xFF0F766E), Color(0xFF134E4A)),
-                onClick = onOpenPersonas
-            )
-        )
-    }
-
-    // Quick action buttons
-    val quickActions = remember(isEn, isFemboy) {
-        listOf(
-            QuickActionItem(if (isFemboy) "Создать (ня)" else if (isEn) "Create" else "Создать", Icons.Default.AddCircle, Color(0xFF8B5CF6).copy(alpha = 0.2f), Color(0xFFC4B5FD), onCreateCharacter),
-            QuickActionItem(if (isFemboy) "Рамочки" else if (isEn) "Frames" else "Рамки", Icons.Default.FilterFrames, Color(0xFFF97316).copy(alpha = 0.2f), Color(0xFFFED7AA)) { showFramesVaultDialog = true },
-            QuickActionItem(if (isFemboy) "Загрузка" else if (isEn) "Import" else "Импорт", Icons.Default.FileUpload, Color(0xFF3B82F6).copy(alpha = 0.2f), Color(0xFF93C5FD)) { importFileLauncher.launch("*/*") },
-            QuickActionItem(if (isFemboy) "Провайдеры" else if (isEn) "Providers" else "Провайдеры", Icons.Default.Bolt, Color(0xFFF59E0B).copy(alpha = 0.2f), Color(0xFFFDE68A), onOpenProviders),
-            QuickActionItem(if (isFemboy) "Масочки" else if (isEn) "Personas" else "Персоны", Icons.Default.Face, Color(0xFF10B981).copy(alpha = 0.2f), Color(0xFFA7F3D0), onOpenPersonas),
-            QuickActionItem(if (isFemboy) "Шрифтики" else if (isEn) "Fonts" else "Шрифты", Icons.Default.TextFields, Color(0xFF6366F1).copy(alpha = 0.2f), Color(0xFFA5B4FC)) { showFontDialog = true },
-            QuickActionItem(if (isFemboy) "Стиль (uwu)" else if (isEn) "Style" else "Стиль", Icons.Default.Palette, Color(0xFFEC4899).copy(alpha = 0.2f), Color(0xFFFBCFE8), onOpenSettings),
-            QuickActionItem(if (isFemboy) "Плагинчики" else if (isEn) "Plugins" else "Плагины", Icons.Default.Extension, Color(0xFFE11D48).copy(alpha = 0.2f), Color(0xFFFDA4AF), onOpenPlugins),
-            QuickActionItem(if (isFemboy) "Сохраняшки" else if (isEn) "Backup" else "Бэкап", Icons.Default.Save, Color(0xFF14B8A6).copy(alpha = 0.2f), Color(0xFF99F6E4), onOpenBackup)
-        )
-    }
 
     // O(1) lookup maps to eliminate O(N*M) list scans during tab switches on low-end devices
     val charactersByLowerName = remember(characters) {
@@ -268,29 +259,48 @@ fun VaultHubScreen(
         if (currentVaultTab == 0 && storeState is StoreUiState.Success) storeState.catalog.characters else emptyList()
     }
 
-    val uniqueTags = remember(allBots) {
-        if (allBots.isEmpty()) emptyList()
-        else {
-            val tagsSet = LinkedHashSet<String>()
-            allBots.forEach { tagsSet.addAll(it.tags) }
-            tagsSet.sorted()
-        }
-    }
-
-    val filteredBots = remember(allBots, searchQuery, selectedTagFilter) {
+    val filteredBots = remember(allBots, searchQuery) {
         if (allBots.isEmpty()) emptyList()
         else {
             val q = searchQuery.trim()
-            allBots.filter { bot ->
-                val matchesQuery = q.isBlank() ||
+            val qWithoutAt = q.removePrefix("@").trim()
+            if (q.isBlank()) {
+                allBots
+            } else {
+                val filterAuthorOnly = q.startsWith("@")
+                allBots.filter { bot ->
+                    val authorMatch = bot.author.contains(qWithoutAt, ignoreCase = true)
+                    if (filterAuthorOnly) {
+                        authorMatch
+                    } else {
                         bot.name.contains(q, ignoreCase = true) ||
-                        bot.shortDescription.contains(q, ignoreCase = true) ||
-                        bot.author.contains(q, ignoreCase = true) ||
-                        bot.tags.any { it.contains(q, ignoreCase = true) }
-
-                val matchesTag = selectedTagFilter == null || bot.tags.contains(selectedTagFilter)
-                matchesQuery && matchesTag
+                            authorMatch ||
+                            bot.shortDescription.contains(q, ignoreCase = true)
+                    }
+                }
             }
+        }
+    }
+
+    val totalPages = remember(filteredBots.size, pageSize) {
+        if (filteredBots.isEmpty()) 1
+        else if (pageSize == Int.MAX_VALUE) 1
+        else ((filteredBots.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+    }
+
+    val safePage = currentPage.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+    LaunchedEffect(filteredBots.size, pageSize) {
+        if (currentPage >= totalPages) {
+            currentPage = 0
+        }
+    }
+
+    val pagedBots = remember(filteredBots, safePage, pageSize) {
+        if (pageSize == Int.MAX_VALUE) filteredBots
+        else {
+            val fromIndex = (safePage * pageSize).coerceIn(0, filteredBots.size)
+            val toIndex = (fromIndex + pageSize).coerceIn(fromIndex, filteredBots.size)
+            filteredBots.subList(fromIndex, toIndex)
         }
     }
 
@@ -302,489 +312,912 @@ fun VaultHubScreen(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.Storage,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+    val isLiquidGlass = userSettings.liquidGlassEnabled
+    // Dedicated backdrop for scrolled content only — avoids RenderNode self-recursion
+    // when VaultHubScreen is nested inside MainActivity's rootBackdrop.
+    val vaultPageBackdrop = rememberLayerBackdrop()
+    val density = LocalDensity.current
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val headerHeightDp = if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() } else statusBarTop + 60.dp
+    val glassStyle = rememberLiquidGlassStyle(userSettings)
+
+    // Semantic iOS-inspired tokens with guaranteed light/dark contrast
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f || glassStyle.isLight
+    val screenBg = if (isLight) Color(0xFFF2F2F7) else MaterialTheme.colorScheme.background
+    val cardBg = if (isLight) Color.White else MaterialTheme.colorScheme.surface
+    val fieldBg = if (isLight) Color(0xFFE5E5EA).copy(alpha = 0.78f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+    val hairlineBorder = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.09f)
+    val primaryLabel = if (isLight) Color(0xFF111827) else MaterialTheme.colorScheme.onBackground
+    val secondaryLabel = if (isLight) Color(0xFF4B5563) else Color(0xFF9CA3AF)
+    val rawPrimary = MaterialTheme.colorScheme.primary
+    val accentTextColor = if (isLight && rawPrimary.luminance() > 0.34f) {
+        lerp(rawPrimary, Color(0xFF09090B), 0.60f)
+    } else {
+        rawPrimary
+    }
+    val accentFillColor = if (isLight && rawPrimary.luminance() > 0.38f) {
+        lerp(rawPrimary, Color(0xFF18181B), 0.54f)
+    } else {
+        rawPrimary
+    }
+    val onAccentFillColor = if (accentFillColor.luminance() > 0.42f) Color(0xFF09090B) else Color.White
+
+    Surface(
+        color = screenBg,
+        contentColor = primaryLabel,
+        modifier = modifier.fillMaxSize()
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Subtle atmospheric glow from the top in theme accent color (6-10% opacity)
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawWithCache {
+                        val glowBrush = Brush.radialGradient(
+                            colors = listOf(
+                                accentFillColor.copy(alpha = if (isLight) 0.08f else 0.10f),
+                                accentFillColor.copy(alpha = if (isLight) 0.03f else 0.04f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.5f, 0f),
+                            radius = size.width * 1.15f
+                        )
+                        onDrawBehind {
+                            drawRect(glowBrush)
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Untitled",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Text(
-                                text = if (isEn) "Intelligent character & dialogue hub" else "Интеллектуальный хаб персонажей и диалогов",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp
-                            )
-                        }
                     }
-                },
-                actions = {
-                    IconButton(onClick = onRefreshStore) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Обновить каталог", tint = MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(onClick = { showFontDialog = true }) {
-                        Icon(Icons.Default.TextFields, contentDescription = "Шрифты и стиль", tint = MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Настройки")
-                    }
-                }
             )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            // Vault Mode Navigation Tabs: 0: "Общее" (box.json), 1: "Чаты" (Диалоги)
-            PrimaryTabRow(
-                selectedTabIndex = currentVaultTab,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.primary
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (isLiquidGlass) Modifier.layerBackdrop(vaultPageBackdrop) else Modifier)
             ) {
-                Tab(
-                    selected = currentVaultTab == 0,
-                    onClick = { onVaultTabSelect(0) },
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isEn) "Hub (Vault)" else "Общее (Хранилище)", fontWeight = FontWeight.Bold)
+                when (currentVaultTab) {
+                    0 -> {
+                        val vaultListState = rememberLazyListState()
+                        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        val catalogHeaderIndex = remember(providers.isEmpty(), characters.isNotEmpty()) {
+                            var idx = 1 // Compact studio attraction card is always present
+                            if (providers.isEmpty()) idx++
+                            if (characters.isNotEmpty()) idx++
+                            idx
                         }
-                    }
-                )
-                Tab(
-                    selected = currentVaultTab == 1,
-                    onClick = { onVaultTabSelect(1) },
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("${if (isEn) "Chats" else "Чаты"} (${chats.size})", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                )
-            }
-
-            when (currentVaultTab) {
-                0 -> {
-                    // MAIN VAULT TAB: Banners, Quick Actions, and GitHub Box.json Online Showcase
-                    val vaultListState = rememberLazyListState()
-                    LazyColumn(
-                        state = vaultListState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .motionBlurOnScroll(userSettings.pluginMotionBlurEnabled, vaultListState, userSettings.pluginMotionBlurIntensity),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        // 1. Hero Banners Pager
-                        item {
-                            val pagerState = rememberPagerState(pageCount = { banners.size })
-                            Column {
-                                HorizontalPager(
-                                    state = pagerState,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(160.dp)
-                                ) { page ->
-                                    val item = banners[page]
-                                    VaultHeroBannerCard(item = item)
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    repeat(banners.size) { idx ->
-                                        val isSelected = pagerState.currentPage == idx
-                                        Box(
+                        LazyColumn(
+                            state = vaultListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .motionBlurOnScroll(userSettings.pluginMotionBlurEnabled, vaultListState, userSettings.pluginMotionBlurIntensity),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = headerHeightDp + 6.dp,
+                                bottom = 140.dp + navBarBottom
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            // 1. Contextual AI setup prompt ONLY when no provider is configured yet
+                            if (providers.isEmpty()) {
+                                item {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = cardBg,
+                                        border = BorderStroke(0.5.dp, hairlineBorder),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable { onOpenProviders() }
+                                    ) {
+                                        Row(
                                             modifier = Modifier
-                                                .padding(horizontal = 3.dp)
-                                                .size(if (isSelected) 8.dp else 6.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Bolt,
+                                                contentDescription = null,
+                                                tint = accentTextColor,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = if (isEn) "Connect an AI provider" else "Подключите провайдер ИИ",
+                                                    color = primaryLabel,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold
                                                 )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // 2. Quick Actions Grid
-                        item {
-                            Text(
-                                text = if (isEn) "Quick Actions" else "Быстрые действия",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                quickActions.take(4).forEach { action ->
-                                    QuickActionButtonItem(action = action, userSettings = userSettings)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                quickActions.drop(4).take(4).forEach { action ->
-                                    QuickActionButtonItem(action = action, userSettings = userSettings)
-                                }
-                            }
-                        }
-
-                        // 3. GitHub Box.json Online Showcase Header
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (isEn) "Characters in Vault" else "Персонажи в Хранилище",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = if (isEn) "Catalog from GitHub repository (box.json)" else "Каталог из GitHub репозитория (box-of-untitledAI/box.json)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                IconButton(onClick = onRefreshStore) {
-                                    Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = "Обновить",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                placeholder = { Text(if (isEn) "Search Vault by name, description or tag..." else "Поиск в Хранилище по имени, описанию или тегу...") },
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                trailingIcon = {
-                                    if (searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { searchQuery = "" }) {
-                                            Icon(Icons.Default.Close, contentDescription = "Очистить")
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        // 4. Online Catalog Content
-                        when (storeState) {
-                            is StoreUiState.Idle, is StoreUiState.Loading -> {
-                                item {
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(24.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                                            Spacer(modifier = Modifier.height(12.dp))
-                                            Text("Загрузка персонажей из box.json...", fontWeight = FontWeight.Bold)
-                                            Text("Подключение к GitHub репозиторию bad-kn1fe-cmd/box-of-untitledAI", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                }
-                            }
-
-                            is StoreUiState.Error, is StoreUiState.Offline -> {
-                                val errMessage = if (storeState is StoreUiState.Offline) storeState.message else (storeState as StoreUiState.Error).message
-                                item {
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(16.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Icon(Icons.Default.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(36.dp))
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text("Не удалось загрузить Хранилище", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(errMessage, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Spacer(modifier = Modifier.height(12.dp))
-                                            Button(onClick = onRefreshStore, shape = RoundedCornerShape(8.dp)) {
-                                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Повторить попытку")
+                                                Text(
+                                                    text = if (isEn) "Required to start conversations" else "Нужен для запуска диалогов с персонажами",
+                                                    color = secondaryLabel,
+                                                    fontSize = 12.sp
+                                                )
                                             }
-                                        }
-                                    }
-                                }
-                            }
-
-                            is StoreUiState.Success -> {
-                                item {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        item {
-                                            FilterChip(
-                                                selected = selectedTagFilter == null,
-                                                onClick = { selectedTagFilter = null },
-                                                label = { Text("Все (${allBots.size})", fontSize = 11.5.sp) },
-                                                shape = RoundedCornerShape(8.dp)
-                                            )
-                                        }
-                                        items(uniqueTags, key = { it }, contentType = { "tag_chip" }) { tag ->
-                                            FilterChip(
-                                                selected = selectedTagFilter == tag,
-                                                onClick = { selectedTagFilter = if (selectedTagFilter == tag) null else tag },
-                                                label = { Text(tag, fontSize = 11.5.sp) },
-                                                shape = RoundedCornerShape(8.dp)
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                                contentDescription = null,
+                                                tint = secondaryLabel,
+                                                modifier = Modifier.size(16.dp)
                                             )
                                         }
                                     }
                                 }
+                            }
 
-                                if (filteredBots.isEmpty()) {
-                                    item {
-                                        Surface(
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)
+                            // 2. Continue row: User's own characters with story highlight on first two + dashed "+ New" slot
+                            if (characters.isNotEmpty()) {
+                                item {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(
-                                                modifier = Modifier.padding(24.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally
-                                            ) {
-                                                Icon(Icons.Default.PersonSearch, contentDescription = null, modifier = Modifier.size(40.dp))
-                                                Spacer(modifier = Modifier.height(8.dp))
-                                                Text("Боты не найдены", fontWeight = FontWeight.Bold)
-                                                Text("Попробуйте изменить запрос поиска", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    items(
-                                        items = filteredBots,
-                                        key = { "${it.name}_${it.author}" },
-                                        contentType = { "store_bot_card" }
-                                    ) { bot ->
-                                        val isImporting = downloadingBotName == bot.name
-                                        val existingChar = charactersByLowerName[bot.name.trim().lowercase()]
-                                        val botChats = if (existingChar != null) {
-                                            chatsByCharacterId[existingChar.id].orEmpty()
-                                        } else {
-                                            emptyList()
-                                        }
-                                        val botRelBadge = remember(existingChar, botChats, latestRelationshipsByChat) {
-                                            if (existingChar != null) {
-                                                val latestRel = botChats.mapNotNull { latestRelationshipsByChat[it.id] }
-                                                    .maxByOrNull { it.timestamp }
-                                                val board = existingChar.getParsedRelationshipBoard()
-                                                val title = latestRel?.status?.takeIf { it.isNotBlank() }
-                                                    ?: existingChar.getEffectiveInitialRelTitle()
-                                                val pct = latestRel?.trustScore
-                                                    ?: existingChar.getEffectiveInitialRelPercent()
-                                                val sign = if (pct > 0) "+" else ""
-                                                val icon = if (board != null && board.edges.isNotEmpty()) "🕸" else "📊"
-                                                "$icon $title • $sign$pct%"
-                                            } else null
+                                            Text(
+                                                text = if (isEn) "Your Heroes" else "Твои герои",
+                                                color = primaryLabel,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = if (isEn) "All chats" else "Все чаты",
+                                                color = accentTextColor,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable { onVaultTabSelect(1) }
+                                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                            )
                                         }
 
-                                        StoreBotCardItem(
-                                            bot = bot,
-                                            isAlreadyImported = existingChar != null,
-                                            chatsCount = botChats.size,
-                                            relationshipBadge = botRelBadge,
-                                            isDownloading = isImporting,
-                                            onInspect = { inspectBot = bot },
-                                            onEdit = if (existingChar != null) { { onEditCharacter(existingChar.id) } } else null,
-                                            onStartOrDownload = {
-                                                if (existingChar != null) {
-                                                    if (botChats.size > 1) {
-                                                        selectedCharacterForChats = existingChar
-                                                    } else {
-                                                        onCharacterClick(existingChar.id)
+                                        LazyRow(
+                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            itemsIndexed(
+                                                items = characters.take(12),
+                                                key = { _, char -> "quick_char_${char.id}" }
+                                            ) { index, char ->
+                                                val charChats = chatsByCharacterId[char.id].orEmpty()
+                                                val hasStoryGlow = index < 2
+                                                val storyBrush = Brush.linearGradient(
+                                                    listOf(
+                                                        accentFillColor,
+                                                        MaterialTheme.colorScheme.tertiary,
+                                                        accentTextColor
+                                                    )
+                                                )
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    modifier = Modifier
+                                                        .width(68.dp)
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .clickable {
+                                                            if (charChats.size > 1) {
+                                                                selectedCharacterForChats = char
+                                                            } else {
+                                                                onCharacterClick(char.id)
+                                                            }
+                                                        }
+                                                        .padding(vertical = 2.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(64.dp)
+                                                            .then(
+                                                                if (hasStoryGlow) {
+                                                                    Modifier.border(
+                                                                        width = 2.dp,
+                                                                        brush = storyBrush,
+                                                                        shape = CircleShape
+                                                                    )
+                                                                } else {
+                                                                    Modifier.border(
+                                                                        width = 0.5.dp,
+                                                                        color = hairlineBorder,
+                                                                        shape = CircleShape
+                                                                    )
+                                                                }
+                                                            )
+                                                            .padding(if (hasStoryGlow) 3.5.dp else 1.5.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        AvatarImage(
+                                                            uri = char.avatarUri,
+                                                            contentDescription = char.uiName,
+                                                            size = if (hasStoryGlow) 56.dp else 59.dp,
+                                                            frameUri = char.avatarFrameUri
+                                                        )
                                                     }
-                                                } else {
-                                                    downloadingBotName = bot.name
-                                                    onDownloadStoreBot(bot, { newChar ->
-                                                        downloadingBotName = null
-                                                        Toast.makeText(context, "Бот «${newChar.name}» успешно импортирован!", Toast.LENGTH_SHORT).show()
-                                                        onCharacterClick(newChar.id)
-                                                    }, { err ->
-                                                        downloadingBotName = null
-                                                        Toast.makeText(context, "Ошибка импорта: $err", Toast.LENGTH_LONG).show()
-                                                    })
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Text(
+                                                        text = char.uiName,
+                                                        color = primaryLabel,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = if (hasStoryGlow) FontWeight.SemiBold else FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
                                             }
-                                        )
+
+                                            // Dashed "+ New" tactile tile only when user has fewer than 4 heroes
+                                            if (characters.size < 4) {
+                                                item(key = "quick_char_new_dashed") {
+                                                    val dashColor = secondaryLabel.copy(alpha = 0.65f)
+                                                    Column(
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        modifier = Modifier
+                                                            .width(68.dp)
+                                                            .clip(RoundedCornerShape(16.dp))
+                                                            .clickable { onCreateCharacter() }
+                                                            .padding(vertical = 2.dp)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier.size(64.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Canvas(modifier = Modifier.size(60.dp)) {
+                                                                drawCircle(
+                                                                    color = dashColor,
+                                                                    style = Stroke(
+                                                                        width = 1.5.dp.toPx(),
+                                                                        pathEffect = PathEffect.dashPathEffect(
+                                                                            floatArrayOf(10f, 8f),
+                                                                            0f
+                                                                        )
+                                                                    )
+                                                                )
+                                                            }
+                                                            Icon(
+                                                                imageVector = Icons.Default.Add,
+                                                                contentDescription = if (isEn) "New hero" else "Новый",
+                                                                tint = accentTextColor,
+                                                                modifier = Modifier.size(22.dp)
+                                                            )
+                                                        }
+                                                        Spacer(modifier = Modifier.height(6.dp))
+                                                        Text(
+                                                            text = if (isEn) "New" else "Новый",
+                                                            color = secondaryLabel,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        // Pet Vault Showcase Card (Хранилище питомцев)
-                        item {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
+                            // 3. One compact living studio card (focal accent gradient without heavy SaaS carousel slop)
+                            item(key = "compact_hero_studio_card") {
+                                val heroGradient = Brush.linearGradient(
+                                    colors = if (isLight) {
+                                        listOf(
+                                            accentFillColor.copy(alpha = 0.14f),
+                                            cardBg
+                                        )
+                                    } else {
+                                        listOf(
+                                            accentFillColor.copy(alpha = 0.24f),
+                                            cardBg
+                                        )
+                                    }
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(28.dp),
+                                    color = Color.Transparent,
+                                    border = BorderStroke(0.75.dp, accentFillColor.copy(alpha = if (isLight) 0.22f else 0.30f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(28.dp))
+                                        .background(heroGradient)
+                                        .clickable { onCreateCharacter() }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PersonAddAlt1,
+                                            contentDescription = null,
+                                            tint = accentTextColor,
+                                            modifier = Modifier.size(23.dp)
+                                        )
+
+                                        Spacer(modifier = Modifier.width(10.dp))
+
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (isFemboy) "Создать нового милашку" else if (isEn) "Craft a new character" else "Заселить нового героя",
+                                                color = primaryLabel,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = if (isEn) "Personality, voice, and banner in a minute" else "Характер, голос и баннер за минуту",
+                                                color = secondaryLabel,
+                                                fontSize = 12.sp,
+                                                lineHeight = 15.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.width(8.dp))
+
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = accentFillColor.copy(alpha = if (isLight) 0.14f else 0.22f)
+                                        ) {
+                                            Text(
+                                                text = if (isEn) "Create" else "Создать",
+                                                color = accentTextColor,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 4. Clean Catalog Header + Page Size Selector + Author/Name Search + Paged List
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                                                modifier = Modifier.size(38.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    AdaptiveUiIcon("🐾", size = 20.dp, tint = MaterialTheme.colorScheme.primary)
+                                        Text(
+                                            text = if (isEn) "Character Box" else "Витрина ботов",
+                                            color = primaryLabel,
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box {
+                                                val sizeLabel = if (pageSize == Int.MAX_VALUE) {
+                                                    if (isEn) "All" else "Все"
+                                                } else {
+                                                    if (isEn) "$pageSize / page" else "По $pageSize"
+                                                }
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = fieldBg,
+                                                    modifier = Modifier
+                                                        .height(32.dp)
+                                                        .clip(CircleShape)
+                                                        .clickable { showPageSizeMenu = true }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 11.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = sizeLabel,
+                                                            color = primaryLabel,
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                        Icon(
+                                                            imageVector = Icons.Default.KeyboardArrowDown,
+                                                            contentDescription = if (isEn) "Items per page" else "Ботов на странице",
+                                                            tint = secondaryLabel,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+
+                                                DropdownMenu(
+                                                    expanded = showPageSizeMenu,
+                                                    onDismissRequest = { showPageSizeMenu = false },
+                                                    shape = RoundedCornerShape(20.dp),
+                                                    containerColor = cardBg.copy(alpha = 0.96f),
+                                                    tonalElevation = 0.dp,
+                                                    shadowElevation = 12.dp,
+                                                    border = BorderStroke(0.75.dp, hairlineBorder)
+                                                ) {
+                                                    listOf(3, 5, 10, 20, Int.MAX_VALUE).forEach { option ->
+                                                        val optionLabel = when (option) {
+                                                            Int.MAX_VALUE -> if (isEn) "Show all" else "Показать всех"
+                                                            else -> if (isEn) "$option per page" else "По $option на странице"
+                                                        }
+                                                        val isSelected = pageSize == option
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Text(
+                                                                    text = optionLabel,
+                                                                    color = if (isSelected) primaryLabel else secondaryLabel,
+                                                                    fontSize = 14.sp,
+                                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                                                )
+                                                            },
+                                                            trailingIcon = if (isSelected) {
+                                                                {
+                                                                    Icon(
+                                                                        imageVector = Icons.Default.Check,
+                                                                        contentDescription = null,
+                                                                        tint = accentTextColor,
+                                                                        modifier = Modifier.size(16.dp)
+                                                                    )
+                                                                }
+                                                            } else null,
+                                                            onClick = {
+                                                                pageSize = option
+                                                                currentPage = 0
+                                                                showPageSizeMenu = false
+                                                            },
+                                                            modifier = Modifier
+                                                                .padding(horizontal = 6.dp)
+                                                                .clip(RoundedCornerShape(12.dp))
+                                                        )
+                                                    }
                                                 }
                                             }
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column {
-                                                AdaptiveIconText(
-                                                    text = if (isFemboy) "🐾 Хранилище питомцев (uwu)" else if (isEn) "🐾 Pet Vault" else "🐾 Хранилище питомцев",
-                                                    textStyle = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    textColor = MaterialTheme.colorScheme.primary
-                                                )
-                                                Text(
-                                                    text = if (isEn) "Select your active screen companion pet" else "Выбирайте активного питомца для экрана и общения",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    fontSize = 11.sp
+
+                                            IconButton(
+                                                onClick = onRefreshStore,
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Refresh,
+                                                    contentDescription = if (isEn) "Refresh catalog" else "Обновить каталог",
+                                                    tint = secondaryLabel,
+                                                    modifier = Modifier.size(18.dp)
                                                 )
                                             }
                                         }
                                     }
 
-                                    Spacer(modifier = Modifier.height(14.dp))
-
-                                    // Pet Cards (Static Sprite Previews loaded from GitHub, up to 3 active)
-                                    LazyRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    // Search input bar replacing tag chips (supports name and @author)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = fieldBg,
+                                        border = if (isLiquidGlass) BorderStroke(0.5.dp, hairlineBorder) else null,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(42.dp)
                                     ) {
-                                        items(remotePetsCatalog, key = { it.id }) { pet ->
-                                            val petTitle = if (isEn) pet.nameEn else pet.nameRu
-                                            val activePetsList = userSettings.getActivePetsList()
-                                            val isSelected = activePetsList.any { it.equals(pet.id, ignoreCase = true) || (pet.id == "boykisser" && it.equals("classic", ignoreCase = true)) }
-
-                                            val togglePet = {
-                                                val currentList = activePetsList.toMutableList()
-                                                val isCurrentlySelected = currentList.any { it.equals(pet.id, ignoreCase = true) || (pet.id == "boykisser" && it.equals("classic", ignoreCase = true)) }
-                                                if (isCurrentlySelected) {
-                                                    currentList.removeAll { it.equals(pet.id, ignoreCase = true) || (pet.id == "boykisser" && it.equals("classic", ignoreCase = true)) }
-                                                } else {
-                                                    if (currentList.size >= 3) currentList.removeAt(0)
-                                                    currentList.add(pet.id)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Search,
+                                                contentDescription = null,
+                                                tint = secondaryLabel,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Box(
+                                                modifier = Modifier.weight(1f),
+                                                contentAlignment = Alignment.CenterStart
+                                            ) {
+                                                if (searchQuery.isEmpty()) {
+                                                    Text(
+                                                        text = if (isEn) "Find a bot or @author..." else "Найти бота или @автора...",
+                                                        color = secondaryLabel,
+                                                        fontSize = 14.5.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
-                                                val newJson = org.json.JSONArray(currentList).toString()
-                                                val firstPet = currentList.firstOrNull() ?: ""
-                                                val isEnabled = currentList.isNotEmpty()
-                                                onUpdateSettings(userSettings.copy(
-                                                    selectedPetsJson = newJson,
-                                                    boykisserPetVariant = firstPet,
-                                                    boykisserPetEnabled = isEnabled
-                                                ))
+                                                BasicTextField(
+                                                    value = searchQuery,
+                                                    onValueChange = {
+                                                        searchQuery = it
+                                                        currentPage = 0
+                                                    },
+                                                    singleLine = true,
+                                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                        color = primaryLabel,
+                                                        fontSize = 14.5.sp
+                                                    ),
+                                                    cursorBrush = SolidColor(accentTextColor),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
                                             }
+                                            if (searchQuery.isNotEmpty()) {
+                                                IconButton(
+                                                    onClick = {
+                                                        searchQuery = ""
+                                                        currentPage = 0
+                                                    },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Close,
+                                                        contentDescription = if (isEn) "Clear" else "Очистить",
+                                                        tint = secondaryLabel,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
 
-                                            Surface(
-                                                shape = RoundedCornerShape(16.dp),
-                                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                                                border = BorderStroke(
-                                                    if (isSelected) 2.dp else 1.dp,
-                                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                                                ),
+                            when (storeState) {
+                                is StoreUiState.Idle, is StoreUiState.Loading -> {
+                                    item {
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = cardBg,
+                                            border = BorderStroke(0.5.dp, hairlineBorder),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
                                                 modifier = Modifier
-                                                    .width(130.dp)
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .clickable { togglePet() }
+                                                    .fillMaxWidth()
+                                                    .padding(18.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    color = accentTextColor,
+                                                    modifier = Modifier.size(20.dp),
+                                                    strokeWidth = 2.dp
+                                                )
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Text(
+                                                    text = if (isEn) "Loading catalog..." else "Загрузка каталога...",
+                                                    color = secondaryLabel,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                is StoreUiState.Error, is StoreUiState.Offline -> {
+                                    val errMessage = if (storeState is StoreUiState.Offline) storeState.message else (storeState as StoreUiState.Error).message
+                                    item {
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = cardBg,
+                                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(16.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Text(
+                                                    text = if (isEn) "Couldn't load catalog" else "Не удалось загрузить каталог",
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = primaryLabel,
+                                                    fontSize = 15.sp
+                                                )
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(
+                                                    text = errMessage,
+                                                    fontSize = 13.sp,
+                                                    color = secondaryLabel
+                                                )
+                                                Spacer(modifier = Modifier.height(12.dp))
+                                                Button(
+                                                    onClick = onRefreshStore,
+                                                    shape = CircleShape,
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = accentFillColor,
+                                                        contentColor = onAccentFillColor
+                                                    ),
+                                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                                                ) {
+                                                    Text(if (isEn) "Try again" else "Повторить", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                is StoreUiState.Success -> {
+                                    if (pagedBots.isEmpty()) {
+                                        item {
+                                            Surface(
+                                                shape = RoundedCornerShape(18.dp),
+                                                color = cardBg,
+                                                border = BorderStroke(0.5.dp, hairlineBorder),
+                                                modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Column(
-                                                    modifier = Modifier.padding(12.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(24.dp),
                                                     horizontalAlignment = Alignment.CenterHorizontally
                                                 ) {
-                                                    // Static Sprite Preview from Remote URL
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(64.dp)
-                                                            .clip(RoundedCornerShape(12.dp))
-                                                            .background(Color.Black.copy(alpha = 0.25f)),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        com.example.ui.components.AppAsyncImage(
-                                                            model = pet.imageUrl,
-                                                            contentDescription = petTitle,
-                                                            modifier = Modifier.size(52.dp)
-                                                        )
-                                                    }
-
+                                                    Icon(
+                                                        imageVector = Icons.Default.Search,
+                                                        contentDescription = null,
+                                                        tint = secondaryLabel,
+                                                        modifier = Modifier.size(28.dp)
+                                                    )
                                                     Spacer(modifier = Modifier.height(8.dp))
+                                                    Text(
+                                                        text = if (isEn) "No characters found" else "Персонажи не найдены",
+                                                        color = primaryLabel,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 15.sp
+                                                    )
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Text(
+                                                        text = if (isEn) "Try another name or @author" else "Попробуйте другое имя или @автора",
+                                                        fontSize = 13.sp,
+                                                        color = secondaryLabel
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        items(
+                                            items = pagedBots,
+                                            key = { "${it.name}_${it.author}" },
+                                            contentType = { "store_bot_card" }
+                                        ) { bot ->
+                                            val isImporting = downloadingBotName == bot.name
+                                            val existingChar = charactersByLowerName[bot.name.trim().lowercase()]
+                                            val botChats = if (existingChar != null) {
+                                                chatsByCharacterId[existingChar.id].orEmpty()
+                                            } else {
+                                                emptyList()
+                                            }
+                                            val botRelStatus = remember(existingChar, botChats, latestRelationshipsByChat) {
+                                                if (existingChar != null) {
+                                                    val latestRel = botChats.mapNotNull { latestRelationshipsByChat[it.id] }
+                                                        .maxByOrNull { it.timestamp }
+                                                    val title = latestRel?.status?.takeIf { it.isNotBlank() }
+                                                        ?: existingChar.getEffectiveInitialRelTitle()
+                                                    val pct = latestRel?.trustScore
+                                                        ?: existingChar.getEffectiveInitialRelPercent()
+                                                    val sign = if (pct > 0) "+" else ""
+                                                    "$title $sign$pct%"
+                                                } else null
+                                            }
 
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        FilterChip(
-                                                            selected = isSelected,
-                                                            onClick = { togglePet() },
-                                                            label = {
-                                                                Text(
-                                                                    text = petTitle,
-                                                                    fontSize = 11.5.sp,
-                                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                                    maxLines = 1
+                                            StoreBotCardItem(
+                                                bot = bot,
+                                                isAlreadyImported = existingChar != null,
+                                                chatsCount = botChats.size,
+                                                relationshipBadge = botRelStatus,
+                                                isDownloading = isImporting,
+                                                userSettings = userSettings,
+                                                isLightTheme = isLight,
+                                                cardColor = cardBg,
+                                                borderColor = hairlineBorder,
+                                                primaryTextColor = primaryLabel,
+                                                secondaryTextColor = secondaryLabel,
+                                                accentTextColor = accentTextColor,
+                                                accentFillColor = accentFillColor,
+                                                onInspect = { inspectBot = bot },
+                                                onStartOrDownload = {
+                                                    if (existingChar != null) {
+                                                        if (botChats.size > 1) {
+                                                            selectedCharacterForChats = existingChar
+                                                        } else {
+                                                            onCharacterClick(existingChar.id)
+                                                        }
+                                                    } else {
+                                                        downloadingBotName = bot.name
+                                                        onDownloadStoreBot(bot, { newChar ->
+                                                            downloadingBotName = null
+                                                            Toast.makeText(context, "Бот «${newChar.name}» добавлен", Toast.LENGTH_SHORT).show()
+                                                            onCharacterClick(newChar.id)
+                                                        }, { err ->
+                                                            downloadingBotName = null
+                                                            Toast.makeText(context, "Ошибка импорта: $err", Toast.LENGTH_LONG).show()
+                                                        })
+                                                    }
+                                                }
+                                            )
+                                        }
+
+                                        if (totalPages > 1) {
+                                            item(key = "catalog_pagination_bar") {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(top = 2.dp),
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = fieldBg,
+                                                        border = if (isLiquidGlass) BorderStroke(0.5.dp, hairlineBorder) else null
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                        ) {
+                                                            IconButton(
+                                                                onClick = {
+                                                                    if (safePage > 0) {
+                                                                        currentPage = safePage - 1
+                                                                        coroutineScope.launch {
+                                                                            vaultListState.animateScrollToItem(catalogHeaderIndex)
+                                                                        }
+                                                                    }
+                                                                },
+                                                                enabled = safePage > 0,
+                                                                modifier = Modifier.size(34.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.ChevronLeft,
+                                                                    contentDescription = if (isEn) "Previous page" else "Предыдущая страница",
+                                                                    tint = if (safePage > 0) primaryLabel else secondaryLabel.copy(alpha = 0.35f),
+                                                                    modifier = Modifier.size(20.dp)
                                                                 )
-                                                            },
-                                                            shape = RoundedCornerShape(8.dp)
+                                                            }
+
+                                                            Text(
+                                                                text = "${safePage + 1} / $totalPages",
+                                                                color = primaryLabel,
+                                                                fontSize = 13.5.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                modifier = Modifier.padding(horizontal = 6.dp)
+                                                            )
+
+                                                            IconButton(
+                                                                onClick = {
+                                                                    if (safePage < totalPages - 1) {
+                                                                        currentPage = safePage + 1
+                                                                        coroutineScope.launch {
+                                                                            vaultListState.animateScrollToItem(catalogHeaderIndex)
+                                                                        }
+                                                                    }
+                                                                },
+                                                                enabled = safePage < totalPages - 1,
+                                                                modifier = Modifier.size(34.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.ChevronRight,
+                                                                    contentDescription = if (isEn) "Next page" else "Следующая страница",
+                                                                    tint = if (safePage < totalPages - 1) primaryLabel else secondaryLabel.copy(alpha = 0.35f),
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 5. Screen Companions section (flat, clean grouped cells without card-inside-card nesting)
+                            if (remotePetsCatalog.isNotEmpty()) {
+                                item {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Column {
+                                            Text(
+                                                text = if (isFemboy) "Мелкие милашки" else if (isEn) "Pocket Companions" else "Мелкие спутники",
+                                                color = primaryLabel,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = if (isEn) "Wander on screen, pick up to 3" else "Бегают поверх экрана, можно выбрать до трёх",
+                                                color = secondaryLabel,
+                                                fontSize = 13.sp
+                                            )
+                                        }
+
+                                        LazyRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            items(remotePetsCatalog, key = { it.id }) { pet ->
+                                                val petTitle = if (isEn) pet.nameEn else pet.nameRu
+                                                val activePetsList = userSettings.getActivePetsList()
+                                                val isSelected = activePetsList.any {
+                                                    it.equals(pet.id, ignoreCase = true) || (pet.id == "boykisser" && it.equals("classic", ignoreCase = true))
+                                                }
+
+                                                val togglePet = {
+                                                    val currentList = activePetsList.toMutableList()
+                                                    val currentlySelected = currentList.any {
+                                                        it.equals(pet.id, ignoreCase = true) || (pet.id == "boykisser" && it.equals("classic", ignoreCase = true))
+                                                    }
+                                                    if (currentlySelected) {
+                                                        currentList.removeAll {
+                                                            it.equals(pet.id, ignoreCase = true) || (pet.id == "boykisser" && it.equals("classic", ignoreCase = true))
+                                                        }
+                                                    } else {
+                                                        if (currentList.size >= 3) currentList.removeAt(0)
+                                                        currentList.add(pet.id)
+                                                    }
+                                                    val newJson = JSONArray(currentList).toString()
+                                                    val firstPet = currentList.firstOrNull() ?: ""
+                                                    onUpdateSettings(
+                                                        userSettings.copy(
+                                                            selectedPetsJson = newJson,
+                                                            boykisserPetVariant = firstPet,
+                                                            boykisserPetEnabled = currentList.isNotEmpty()
                                                         )
+                                                    )
+                                                }
+
+                                                Surface(
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    color = cardBg,
+                                                    border = BorderStroke(
+                                                        if (isSelected) 1.5.dp else 0.5.dp,
+                                                        if (isSelected) accentFillColor else hairlineBorder
+                                                    ),
+                                                    modifier = Modifier
+                                                        .width(108.dp)
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .clickable { togglePet() }
+                                                ) {
+                                                    Box(modifier = Modifier.padding(10.dp)) {
+                                                        if (isSelected) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(18.dp)
+                                                                    .align(Alignment.TopEnd)
+                                                                    .clip(CircleShape)
+                                                                    .background(accentFillColor),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Check,
+                                                                    contentDescription = null,
+                                                                    tint = onAccentFillColor,
+                                                                    modifier = Modifier.size(12.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                        Column(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalAlignment = Alignment.CenterHorizontally
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(52.dp)
+                                                                    .clip(RoundedCornerShape(12.dp))
+                                                                    .background(fieldBg),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                AppAsyncImage(
+                                                                    model = pet.imageUrl,
+                                                                    contentDescription = petTitle,
+                                                                    modifier = Modifier.size(44.dp)
+                                                                )
+                                                            }
+                                                            Spacer(modifier = Modifier.height(6.dp))
+                                                            Text(
+                                                                text = petTitle,
+                                                                color = if (isSelected) accentTextColor else primaryLabel,
+                                                                fontSize = 12.5.sp,
+                                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -794,25 +1227,316 @@ fun VaultHubScreen(
                             }
                         }
                     }
-                }
 
-                1 -> {
-                    // DEDICATED DIALOGS TAB (Grouped by Character)
-                    VaultChatsTab(
-                        chats = chats,
-                        characters = characters,
-                        latestRelationshipsByChat = latestRelationshipsByChat,
-                        searchQuery = searchQuery,
-                        userSettings = userSettings,
-                        onUpdateSettings = onUpdateSettings,
-                        onTogglePinCharacter = onTogglePinCharacter,
-                        onSearchChange = { searchQuery = it },
-                        onSelectChat = onSelectChat,
-                        onOpenChatChooser = { char -> selectedCharacterForChats = char },
-                        onCreateCharacter = onCreateCharacter,
-                        onEditCharacter = onEditCharacter,
-                        onCharacterClick = onCharacterClick
-                    )
+                    1 -> {
+                        VaultChatsTab(
+                            chats = chats,
+                            characters = characters,
+                            latestRelationshipsByChat = latestRelationshipsByChat,
+                            searchQuery = searchQuery,
+                            sortMode = chatSortMode,
+                            createFolderTrigger = createFolderTrigger,
+                            userSettings = userSettings,
+                            topContentPadding = headerHeightDp,
+                            onUpdateSettings = onUpdateSettings,
+                            onTogglePinCharacter = onTogglePinCharacter,
+                            onSearchChange = { searchQuery = it },
+                            onSelectChat = onSelectChat,
+                            onOpenChatChooser = { char -> selectedCharacterForChats = char },
+                            onCreateCharacter = onCreateCharacter,
+                            onEditCharacter = onEditCharacter,
+                            onCharacterClick = onCharacterClick
+                        )
+                    }
+                }
+            }
+
+            // Floating iOS-style Navigation Header with subtle scroll-edge fade + Liquid Glass action circles
+            val edgeFadeBrush = remember(screenBg, isLiquidGlass) {
+                Brush.verticalGradient(
+                    colors = if (isLiquidGlass) {
+                        listOf(
+                            screenBg.copy(alpha = 0.88f),
+                            screenBg.copy(alpha = 0.62f),
+                            Color.Transparent
+                        )
+                    } else {
+                        listOf(screenBg, screenBg.copy(alpha = 0.94f), Color.Transparent)
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .background(edgeFadeBrush)
+                    .onGloballyPositioned { coords ->
+                        if (coords.size.height > 0 && coords.size.height != headerHeightPx) {
+                            headerHeightPx = coords.size.height
+                        }
+                    }
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (currentVaultTab == 1) (if (isEn) "Chats" else "Чаты") else "Untitled",
+                    color = primaryLabel,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        val now = System.currentTimeMillis()
+                        untitledTapCount = if (now - lastUntitledTapTimeMs > 3000L) 1 else untitledTapCount + 1
+                        lastUntitledTapTimeMs = now
+
+                        if (untitledTapCount >= 15) {
+                            untitledTapCount = 0
+                            activeDevTapToast?.cancel()
+                            activeDevTapToast = Toast.makeText(
+                                context,
+                                if (isEn) "Developer settings opened!" else "Настройки разработчика открыты!",
+                                Toast.LENGTH_SHORT
+                            ).also { it.show() }
+                            if (!userSettings.developerSettingsUnlocked) {
+                                onUpdateSettings(userSettings.copy(developerSettingsUnlocked = true))
+                            }
+                            onOpenDeveloperSettings()
+                        } else if (untitledTapCount >= 10) {
+                            val remaining = 15 - untitledTapCount
+                            activeDevTapToast?.cancel()
+                            activeDevTapToast = Toast.makeText(
+                                context,
+                                if (isEn) "Tap $remaining more times for Developer Settings" else "Осталось $remaining нажатий до настроек разработчика",
+                                Toast.LENGTH_SHORT
+                            ).also { it.show() }
+                        }
+                    }
+                )
+
+                if (currentVaultTab == 1) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Sort button with rounded popup menu
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(cardBg.copy(alpha = if (isLight) 0.90f else 0.86f))
+                                    .border(0.75.dp, hairlineBorder, CircleShape)
+                                    .clickable { showChatSortMenu = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SwapVert,
+                                    contentDescription = if (isEn) "Sort chats" else "Сортировка",
+                                    tint = if (chatSortMode != "recent") accentTextColor else primaryLabel,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showChatSortMenu,
+                                onDismissRequest = { showChatSortMenu = false },
+                                shape = RoundedCornerShape(20.dp),
+                                containerColor = cardBg.copy(alpha = 0.96f),
+                                tonalElevation = 0.dp,
+                                shadowElevation = 14.dp,
+                                border = BorderStroke(0.75.dp, hairlineBorder)
+                            ) {
+                                val sortOptions = listOf(
+                                    "recent" to (if (isEn) "Recent activity" else "По последнему чату"),
+                                    "name" to (if (isEn) "Name (A–Z)" else "По имени (А–Я)"),
+                                    "newest" to (if (isEn) "Newest added" else "Сначала новые")
+                                )
+                                sortOptions.forEach { (id, label) ->
+                                    val selected = chatSortMode == id
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = label,
+                                                color = if (selected) primaryLabel else secondaryLabel,
+                                                fontSize = 14.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        },
+                                        trailingIcon = if (selected) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = accentTextColor,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        } else null,
+                                        onClick = {
+                                            chatSortMode = id
+                                            showChatSortMenu = false
+                                        },
+                                        modifier = Modifier
+                                            .padding(horizontal = 6.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                    )
+                                }
+                            }
+                        }
+
+                        // Create Folder button in header
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(cardBg.copy(alpha = if (isLight) 0.90f else 0.86f))
+                                .border(0.75.dp, hairlineBorder, CircleShape)
+                                .clickable { createFolderTrigger++ },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CreateNewFolder,
+                                contentDescription = if (isEn) "New folder" else "Новая папка",
+                                tint = primaryLabel,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Floating thumb-zone Universal "+" Menu (New character, Import JSON/Card, Create Lorebook)
+            if (currentVaultTab == 0) {
+                val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 92.dp + navBottomInset)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .then(
+                                if (isLiquidGlass) {
+                                    Modifier.liquidGlassBackdrop(
+                                        userSettings = userSettings,
+                                        shape = CircleShape,
+                                        backdrop = vaultPageBackdrop,
+                                        surfaceTintOverride = accentFillColor.copy(alpha = 0.88f),
+                                        blurScale = 0.75f,
+                                        refractionScale = 0.9f,
+                                        enableShadow = true,
+                                        enableInnerShadow = false
+                                    )
+                                } else {
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(accentFillColor)
+                                }
+                            )
+                            .clip(CircleShape)
+                            .clickable { showCreateMenu = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = if (isEn) "Add" else "Добавить",
+                            tint = onAccentFillColor,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showCreateMenu,
+                        onDismissRequest = { showCreateMenu = false },
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = cardBg.copy(alpha = 0.96f),
+                        tonalElevation = 0.dp,
+                        shadowElevation = 14.dp,
+                        border = BorderStroke(0.75.dp, hairlineBorder)
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isEn) "New character" else "Новый персонаж",
+                                    color = primaryLabel,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.PersonAdd,
+                                    contentDescription = null,
+                                    tint = secondaryLabel,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            onClick = {
+                                showCreateMenu = false
+                                onCreateCharacter()
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isEn) "Import JSON / card" else "Импорт JSON / карточки",
+                                    color = primaryLabel,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.UploadFile,
+                                    contentDescription = null,
+                                    tint = secondaryLabel,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            onClick = {
+                                showCreateMenu = false
+                                importFileLauncher.launch("*/*")
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isEn) "Create lorebook" else "Создать лорбук",
+                                    color = primaryLabel,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoStories,
+                                    contentDescription = null,
+                                    tint = secondaryLabel,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            onClick = {
+                                showCreateMenu = false
+                                onOpenLorebooks()
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    }
                 }
             }
         }
@@ -893,345 +1617,222 @@ fun StoreBotCardItem(
     chatsCount: Int = 0,
     relationshipBadge: String? = null,
     isDownloading: Boolean,
+    userSettings: UserSettings? = null,
+    isLightTheme: Boolean = MaterialTheme.colorScheme.background.luminance() > 0.5f,
+    cardColor: Color = if (isLightTheme) Color.White else MaterialTheme.colorScheme.surface,
+    borderColor: Color = if (isLightTheme) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.09f),
+    primaryTextColor: Color = if (isLightTheme) Color(0xFF111827) else MaterialTheme.colorScheme.onSurface,
+    secondaryTextColor: Color = if (isLightTheme) Color(0xFF4B5563) else Color(0xFF9CA3AF),
+    accentTextColor: Color = MaterialTheme.colorScheme.primary,
+    accentFillColor: Color = MaterialTheme.colorScheme.primary,
     onInspect: () -> Unit,
     onStartOrDownload: () -> Unit,
-    onEdit: (() -> Unit)? = null
+    @Suppress("UNUSED_PARAMETER") onEdit: (() -> Unit)? = null
 ) {
+    val isEn = com.example.util.LocalAppLanguage.current.equals("en", ignoreCase = true)
+    val backdropUri = bot.bannerUri.ifBlank { bot.avatarUri }
+    val hasArtwork = backdropUri.isNotBlank()
+
+    val resolvedTitleColor = if (hasArtwork) Color.White else primaryTextColor
+    val resolvedSecondaryColor = if (hasArtwork) Color.White.copy(alpha = 0.78f) else secondaryTextColor
+    val resolvedActionBg = if (hasArtwork) {
+        Color.White.copy(alpha = 0.16f)
+    } else {
+        accentFillColor.copy(alpha = if (isLightTheme) 0.12f else 0.20f)
+    }
+    val resolvedActionBorder = if (hasArtwork) BorderStroke(0.5.dp, Color.White.copy(alpha = 0.24f)) else null
+    val resolvedActionText = if (hasArtwork) Color.White else accentTextColor
+
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        shadowElevation = 2.dp,
+        shape = RoundedCornerShape(20.dp),
+        color = cardColor,
+        border = BorderStroke(0.5.dp, if (hasArtwork) Color.White.copy(alpha = 0.12f) else borderColor),
+        shadowElevation = if (isLightTheme) 1.5.dp else 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable { onInspect() }
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Banner Header
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(90.dp)
-            ) {
-                if (bot.bannerUri.isNotBlank()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 104.dp)
+                .height(IntrinsicSize.Min)
+        ) {
+            if (hasArtwork) {
+                // Layer 1: Crisp character banner behind the avatar on the left
+                AppAsyncImage(
+                    model = backdropUri,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+
+                // Layer 2: Progressive blur starting after the avatar under the text area (Android 12+)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     AppAsyncImage(
-                        model = bot.bannerUri,
-                        contentDescription = "Баннер ${bot.name}",
+                        model = backdropUri,
+                        contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                            .matchParentSize()
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.Offscreen
+                            }
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        0.00f to Color.Transparent,
+                                        0.14f to Color.Transparent,
+                                        0.24f to Color.Black.copy(alpha = 0.65f),
+                                        0.38f to Color.Black,
+                                        1.00f to Color.Black
+                                    ),
+                                    blendMode = BlendMode.DstIn
                                 )
-                            )
-                    )
-                } else if (bot.avatarUri.isNotBlank()) {
-                    AppAsyncImage(
-                        model = bot.avatarUri,
-                        contentDescription = "Фон ${bot.name}",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.75f))
-                                )
-                            )
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                                    )
-                                )
-                            )
+                            }
+                            .blur(16.dp)
                     )
                 }
 
-                // Top badges
-                Row(
+                // Layer 3: Dense matte vignette beneath text & CTA for crisp readability over bright art
+                val scrimBase = if (isLightTheme) Color(0xFF18191D) else lerp(MaterialTheme.colorScheme.surface, Color.Black, 0.22f)
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(shape = RoundedCornerShape(6.dp), color = Color.Black.copy(alpha = 0.6f)) {
-                            Text(
-                                text = "by ${bot.author.ifBlank { "UntitledAI" }}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0.00f to scrimBase.copy(alpha = 0.20f),
+                                0.14f to scrimBase.copy(alpha = 0.38f),
+                                0.24f to scrimBase.copy(alpha = 0.76f),
+                                0.36f to scrimBase.copy(alpha = 0.90f),
+                                0.56f to scrimBase.copy(alpha = 0.93f),
+                                1.00f to scrimBase.copy(alpha = 0.95f)
                             )
-                        }
-                        if (!relationshipBadge.isNullOrBlank()) {
-                            Surface(shape = RoundedCornerShape(6.dp), color = Color.Black.copy(alpha = 0.6f)) {
-                                Text(
-                                    text = relationshipBadge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (chatsCount > 1) {
-                            Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary) {
-                                AdaptiveIconText(
-                                    text = "💬 $chatsCount ветки",
-                                    textStyle = MaterialTheme.typography.labelSmall,
-                                    textColor = MaterialTheme.colorScheme.onPrimary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    iconSize = 12.dp,
-                                    spacing = 4.dp,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+                        )
+                )
             }
 
-            // Body
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AvatarImage(
-                    uri = bot.avatarUri,
-                    contentDescription = bot.name,
-                    size = 56.dp,
-                    frameUri = bot.avatarFrameUri
-                )
+                Box(
+                    modifier = Modifier.size(62.dp)
+                ) {
+                    AvatarImage(
+                        uri = bot.avatarUri,
+                        contentDescription = bot.name,
+                        size = 62.dp,
+                        frameUri = bot.avatarFrameUri
+                    )
+                }
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = bot.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        color = resolvedTitleColor,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+
+                    val authorLabel = bot.author.takeIf { it.isNotBlank() }?.let { "@$it" }
+                    val primaryTag = bot.tags.firstOrNull()?.takeIf { it.isNotBlank() }
+                    val branchLabel = if (chatsCount > 1) {
+                        if (isEn) "$chatsCount chats" else "$chatsCount ветки"
+                    } else null
+                    val metaParts = buildList {
+                        if (authorLabel != null) add(authorLabel)
+                        if (primaryTag != null) add(primaryTag)
+                        if (branchLabel != null) add(branchLabel)
+                    }
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            text = metaParts.joinToString(", "),
+                            color = resolvedSecondaryColor,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
                     if (bot.shortDescription.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(1.dp))
                         Text(
                             text = bot.shortDescription,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = resolvedSecondaryColor,
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
-                if (isAlreadyImported && onEdit != null) {
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Редактировать",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(4.dp))
+                val actionLabel = if (isAlreadyImported) {
+                    if (isEn) "Open" else "Открыть"
+                } else {
+                    if (isEn) "Get" else "Загрузить"
                 }
-
-                Button(
-                    onClick = onStartOrDownload,
-                    enabled = !isDownloading,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = resolvedActionBg,
+                    border = resolvedActionBorder,
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = !isDownloading) { onStartOrDownload() }
                 ) {
-                    if (isDownloading) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                    } else {
-                        Icon(
-                            imageVector = if (isAlreadyImported) Icons.AutoMirrored.Filled.Chat else Icons.Default.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (isAlreadyImported) (if (chatsCount > 1) "Выбор" else "Чат") else "Забрать", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun VaultHeroBannerCard(item: VaultBannerItem) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(155.dp)
-            .padding(horizontal = 4.dp),
-        shadowElevation = 3.dp
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.linearGradient(item.gradientColors))
-                .padding(16.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.72f),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color.White.copy(alpha = 0.22f)
+                    Box(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = item.badge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 9.sp,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
+                        if (isDownloading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 2.dp,
+                                color = resolvedActionText
+                            )
+                        } else {
+                            Text(
+                                text = actionLabel,
+                                color = resolvedActionText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = item.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 11.5.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        lineHeight = 15.sp
-                    )
                 }
-
-                Button(
-                    onClick = item.onClick,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color(0xFF1E1B4B)
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Text(item.buttonText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(14.dp))
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(80.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f))
-                    .align(Alignment.CenterEnd),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = item.icon,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(44.dp)
-                )
             }
         }
     }
 }
 
-@Composable
-fun QuickActionButtonItem(
-    action: QuickActionItem,
-    userSettings: UserSettings
-) {
-    val buttonShape = remember(userSettings.controlStyle, userSettings.buttonShapeWaves, userSettings.buttonShapeDepthPercent) {
-        if (userSettings.controlStyle == "material3") {
-            com.example.ui.components.WavyScallopedShape(userSettings.buttonShapeWaves, userSettings.buttonShapeDepthPercent)
-        } else {
-            RoundedCornerShape(16.dp)
-        }
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(76.dp)
-            .clickable { action.onClick() }
-    ) {
-        Surface(
-            shape = buttonShape,
-            color = action.containerColor,
-            modifier = Modifier.size(52.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = action.icon,
-                    contentDescription = action.title,
-                    tint = action.iconTint,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = action.title,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VaultChatsTab(
     chats: List<ChatEntity>,
     characters: List<CharacterEntity>,
     latestRelationshipsByChat: Map<Long, RelationshipTableEntity> = emptyMap(),
     searchQuery: String,
+    sortMode: String = "recent",
+    createFolderTrigger: Int = 0,
     userSettings: UserSettings,
+    topContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     onUpdateSettings: (UserSettings) -> Unit = {},
     onTogglePinCharacter: (Long, Boolean) -> Unit = { _, _ -> },
     onSearchChange: (String) -> Unit,
@@ -1249,6 +1850,15 @@ fun VaultChatsTab(
     var folderSelectedBotIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var botForFolderAssign by remember { mutableStateOf<CharacterEntity?>(null) }
 
+    LaunchedEffect(createFolderTrigger) {
+        if (createFolderTrigger > 0) {
+            editingFolderId = null
+            folderNameInput = ""
+            folderSelectedBotIds = emptySet()
+            showCreateFolderDialog = true
+        }
+    }
+
     val customFolders = remember(userSettings.customChatFoldersJson) {
         userSettings.getCustomChatFolders()
     }
@@ -1258,12 +1868,25 @@ fun VaultChatsTab(
     }
 
     // Group chats by CharacterEntity using O(1) map lookup with REAL pinned items on top
-    val groupedCharacterChats = remember(chatsByCharId, characters, searchQuery, selectedCategory, customFolders) {
+    val groupedCharacterChats = remember(chatsByCharId, characters, searchQuery, selectedCategory, customFolders, sortMode) {
         val q = searchQuery.trim()
+        val comparator = when (sortMode) {
+            "name" -> compareByDescending<Pair<CharacterEntity, List<ChatEntity>>> { (char, botChats) ->
+                char.isPinned || botChats.any { it.isPinned }
+            }.thenBy { (char, _) -> char.uiName.lowercase() }
+            "newest" -> compareByDescending<Pair<CharacterEntity, List<ChatEntity>>> { (char, botChats) ->
+                char.isPinned || botChats.any { it.isPinned }
+            }.thenByDescending { (char, _) -> char.createdAt }
+            else -> compareByDescending<Pair<CharacterEntity, List<ChatEntity>>> { (char, botChats) ->
+                char.isPinned || botChats.any { it.isPinned }
+            }.thenByDescending { (char, botChats) ->
+                botChats.firstOrNull()?.updatedAt ?: char.createdAt
+            }
+        }
         characters.mapNotNull { char ->
             val botChats = chatsByCharId[char.id].orEmpty()
             val matchesQuery = q.isBlank() ||
-                    char.name.contains(q, ignoreCase = true) ||
+                    (char.uiName.contains(q, ignoreCase = true) || char.name.contains(q, ignoreCase = true)) ||
                     botChats.any { it.title.contains(q, ignoreCase = true) }
 
             val matchesCategory = when {
@@ -1277,112 +1900,206 @@ fun VaultChatsTab(
                 else -> !char.isArchived && !char.isHidden
             }
             if (matchesQuery && matchesCategory) Pair(char, botChats) else null
-        }.sortedWith(
-            compareByDescending<Pair<CharacterEntity, List<ChatEntity>>> { (char, botChats) ->
-                char.isPinned || botChats.any { it.isPinned }
-            }.thenByDescending { (char, botChats) ->
-                botChats.firstOrNull()?.updatedAt ?: char.createdAt
-            }
-        )
+        }.sortedWith(comparator)
     }
 
     val categories = remember(chatsByCharId, characters, customFolders, isEn) {
         val list = mutableListOf(
-            "all" to (if (isEn) "All (${characters.size})" else "Все (${characters.size})"),
-            "pinned" to "📌 " + (if (isEn) "Pinned (${characters.count { char -> val cChats = chatsByCharId[char.id].orEmpty(); char.isPinned || cChats.any { it.isPinned } }})" else "Закрепленные (${characters.count { char -> val cChats = chatsByCharId[char.id].orEmpty(); char.isPinned || cChats.any { it.isPinned } }})")
+            "all" to (if (isEn) "All · ${characters.size}" else "Все · ${characters.size}"),
+            "pinned" to (if (isEn) "Pinned · ${characters.count { char -> val cChats = chatsByCharId[char.id].orEmpty(); char.isPinned || cChats.any { it.isPinned } }}" else "Закреплённые · ${characters.count { char -> val cChats = chatsByCharId[char.id].orEmpty(); char.isPinned || cChats.any { it.isPinned } }}")
         )
         customFolders.forEach { folder ->
             val count = characters.count { folder.characterIds.contains(it.id) }
-            list.add("folder:${folder.id}" to "📁 ${folder.name} ($count)")
+            list.add("folder:${folder.id}" to "${folder.name} · $count")
         }
-        list.add("assistants" to "⚡ " + (if (isEn) "Assistants (${characters.count { it.isAssistant }})" else "Ассистенты (${characters.count { it.isAssistant }})"))
-        list.add("archived" to "📦 " + (if (isEn) "Archive (${characters.count { char -> val cChats = chatsByCharId[char.id].orEmpty(); char.isArchived || (cChats.isNotEmpty() && cChats.all { it.isArchived }) }})" else "Архив (${characters.count { char -> val cChats = chatsByCharId[char.id].orEmpty(); char.isArchived || (cChats.isNotEmpty() && cChats.all { it.isArchived }) }})"))
+        list.add("assistants" to (if (isEn) "Assistants · ${characters.count { it.isAssistant }}" else "Ассистенты · ${characters.count { it.isAssistant }}"))
+        list.add("archived" to (if (isEn) "Archive · ${characters.count { char -> val cChats = chatsByCharId[char.id].orEmpty(); char.isArchived || (cChats.isNotEmpty() && cChats.all { it.isArchived }) }}" else "Архив · ${characters.count { char -> val cChats = chatsByCharId[char.id].orEmpty(); char.isArchived || (cChats.isNotEmpty() && cChats.all { it.isArchived }) }}"))
         list.toList()
     }
+
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f || userSettings.wallpaperTone == "light"
+    val cardBg = if (isLight) Color.White else MaterialTheme.colorScheme.surface
+    val fieldBg = if (isLight) Color(0xFFE5E5EA).copy(alpha = 0.78f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+    val hairlineBorder = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.09f)
+    val primaryLabel = if (isLight) Color(0xFF111827) else MaterialTheme.colorScheme.onBackground
+    val secondaryLabel = if (isLight) Color(0xFF4B5563) else Color(0xFF9CA3AF)
+    val rawPrimary = MaterialTheme.colorScheme.primary
+    val accentTextColor = if (isLight && rawPrimary.luminance() > 0.34f) {
+        lerp(rawPrimary, Color(0xFF09090B), 0.60f)
+    } else {
+        rawPrimary
+    }
+    val accentFillColor = if (isLight && rawPrimary.luminance() > 0.38f) {
+        lerp(rawPrimary, Color(0xFF18181B), 0.54f)
+    } else {
+        rawPrimary
+    }
+    val onAccentFillColor = if (accentFillColor.luminance() > 0.42f) Color(0xFF09090B) else Color.White
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(top = topContentPadding + 10.dp)
+            .padding(horizontal = 16.dp)
     ) {
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchChange,
-            placeholder = { Text(if (isEn) "Search dialogue or character..." else "Поиск диалога или персонажа...") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = {
+        // Capsule search bar with generous top breathing room below floating header
+        Surface(
+            shape = CircleShape,
+            color = fieldBg,
+            border = if (userSettings.liquidGlassEnabled) BorderStroke(0.5.dp, hairlineBorder) else null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = secondaryLabel,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = if (isEn) "Search dialogue or character..." else "Поиск диалога или персонажа...",
+                            color = secondaryLabel,
+                            fontSize = 14.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = primaryLabel,
+                            fontSize = 14.5.sp
+                        ),
+                        cursorBrush = SolidColor(accentTextColor),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = if (isEn) "Clear" else "Очистить")
+                    IconButton(
+                        onClick = { onSearchChange("") },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = if (isEn) "Clear" else "Очистить",
+                            tint = secondaryLabel,
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
                 }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
+            }
+        }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // Category Filter Chips in Dialogs Tab
+        // Clean capsule category filters (no emoji clutter)
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items(categories, key = { (id, _) -> id }, contentType = { "chat_category_chip" }) { (id, label) ->
-                FilterChip(
-                    selected = selectedCategory == id,
-                    onClick = { selectedCategory = id },
-                    label = {
-                        AdaptiveIconText(
+                val isSelected = selectedCategory == id
+                Surface(
+                    shape = CircleShape,
+                    color = if (isSelected) accentFillColor else fieldBg,
+                    border = if (isSelected) null else BorderStroke(0.5.dp, hairlineBorder),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(CircleShape)
+                        .clickable { selectedCategory = id }
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 13.dp)
+                    ) {
+                        Text(
                             text = label,
-                            fontSize = 11.5.sp,
-                            iconSize = 14.dp,
-                            spacing = 4.dp
+                            color = if (isSelected) onAccentFillColor else primaryLabel,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1
                         )
-                    },
-                    shape = RoundedCornerShape(8.dp)
-                )
+                    }
+                }
             }
             item {
-                AssistChip(
-                    onClick = {
-                        editingFolderId = null
-                        folderNameInput = ""
-                        folderSelectedBotIds = emptySet()
-                        showCreateFolderDialog = true
-                    },
-                    label = { Text(if (isEn) "+ New Folder" else "+ Новая папка", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
-                    leadingIcon = {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                    shape = RoundedCornerShape(8.dp)
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(0.75.dp, hairlineBorder),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            editingFolderId = null
+                            folderNameInput = ""
+                            folderSelectedBotIds = emptySet()
+                            showCreateFolderDialog = true
+                        }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            tint = accentTextColor,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (isEn) "Folder" else "Папка",
+                            color = accentTextColor,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
 
         // Active Custom Folder Info Bar
         val currentFolder = customFolders.find { "folder:${it.id}" == selectedCategory }
         if (currentFolder != null) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                shape = RoundedCornerShape(14.dp),
+                color = accentFillColor.copy(alpha = if (isLight) 0.10f else 0.14f),
+                border = BorderStroke(0.5.dp, accentFillColor.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    AdaptiveIconText(
-                        text = "📁 Папка «${currentFolder.name}» (${currentFolder.characterIds.size} ботов)",
-                        textStyle = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        textColor = MaterialTheme.colorScheme.primary,
-                        iconSize = 14.dp,
-                        spacing = 4.dp
+                    Text(
+                        text = if (isEn) "Folder «${currentFolder.name}» · ${currentFolder.characterIds.size}"
+                        else "Папка «${currentFolder.name}» · ${currentFolder.characterIds.size}",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = accentTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     TextButton(
                         onClick = {
@@ -1393,341 +2110,375 @@ fun VaultChatsTab(
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Управление папкой", fontSize = 11.sp)
+                        Text(if (isEn) "Manage" else "Изменить", fontSize = 12.sp, color = accentTextColor)
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         if (groupedCharacterChats.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                        contentDescription = null,
+                        modifier = Modifier.size(44.dp),
+                        tint = secondaryLabel.copy(alpha = 0.45f)
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Нет персонажей в данной категории", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Создайте нового персонажа или добавьте в эту папку", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = if (isEn) "No conversations here" else "Нет диалогов в этой категории",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        color = primaryLabel
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (isEn) "Create a character or add one to this folder" else "Создай персонажа или добавь его в папку",
+                        fontSize = 12.5.sp,
+                        color = secondaryLabel
+                    )
                 }
             }
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 128.dp + navBarBottom)
             ) {
                 items(groupedCharacterChats, key = { (char, _) -> char.id }, contentType = { "character_chat_card" }) { (char, botChats) ->
                     val latestChat = botChats.firstOrNull()
                     val chatCount = botChats.size
                     val isPinned = char.isPinned || latestChat?.isPinned == true
+                    val hasBanner = char.bannerUri.isNotBlank()
+                    val inFolder = customFolders.any { it.characterIds.contains(char.id) }
+                    var showRowMenu by remember { mutableStateOf(false) }
 
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            if (isPinned) 1.5.dp else 1.dp,
-                            if (isPinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                        ),
-                        shadowElevation = if (isPinned) 4.dp else 2.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable {
-                                if (chatCount > 1) {
-                                    onOpenChatChooser(char)
-                                } else if (latestChat != null) {
-                                    onSelectChat(latestChat.id)
-                                } else {
-                                    onCharacterClick(char.id)
-                                }
-                            }
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            // Character Banner on top of Chat Card
+                    val latestRel = remember(botChats, latestRelationshipsByChat) {
+                        botChats.mapNotNull { latestRelationshipsByChat[it.id] }
+                            .maxByOrNull { it.timestamp }
+                    }
+                    val relText = remember(char, latestRel) {
+                        val relTitle = latestRel?.status?.takeIf { it.isNotBlank() }
+                            ?: char.getEffectiveInitialRelTitle()
+                        val relPercent = latestRel?.trustScore
+                            ?: char.getEffectiveInitialRelPercent()
+                        val sign = if (relPercent > 0) "+" else ""
+                        "$relTitle · $sign$relPercent%"
+                    }
+                    val subtitleText = remember(chatCount, latestChat, char.greetingMessage, isEn) {
+                        when {
+                            latestChat != null && latestChat.title.isNotBlank() -> latestChat.title
+                            char.greetingMessage.isNotBlank() -> char.greetingMessage
+                            else -> if (isEn) "Tap to start a conversation" else "Нажми, чтобы начать диалог"
+                        }
+                    }
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = cardBg,
+                            border = BorderStroke(
+                                width = if (isPinned) 1.dp else 0.5.dp,
+                                color = if (isPinned) accentFillColor.copy(alpha = 0.50f) else hairlineBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .combinedClickable(
+                                    onClick = {
+                                        if (chatCount > 1) {
+                                            onOpenChatChooser(char)
+                                        } else if (latestChat != null) {
+                                            onSelectChat(latestChat.id)
+                                        } else {
+                                            onCharacterClick(char.id)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        showRowMenu = true
+                                    }
+                                )
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(80.dp)
+                                    .height(IntrinsicSize.Min)
                             ) {
-                                if (char.bannerUri.isNotBlank()) {
+                                // Sharp artwork behind avatar + progressive light blur only under text area (no muddy full-card blur)
+                                val cardBgArt = char.bannerUri.ifBlank { char.avatarUri }
+                                if (cardBgArt.isNotBlank()) {
+                                    // Layer 1: Crisp, vivid artwork
                                     AppAsyncImage(
-                                        model = char.bannerUri,
-                                        contentDescription = "Баннер ${char.name}",
+                                        model = cardBgArt,
+                                        contentDescription = null,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.matchParentSize()
                                     )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
-                                                )
-                                            )
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(
-                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+
+                                    // Layer 2: Soft right-side blur only beneath text (keeps avatar side crisp)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                        AppAsyncImage(
+                                            model = cardBgArt,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .graphicsLayer {
+                                                    compositingStrategy = CompositingStrategy.Offscreen
+                                                }
+                                                .drawWithContent {
+                                                    drawContent()
+                                                    drawRect(
+                                                        brush = Brush.horizontalGradient(
+                                                            0.00f to Color.Transparent,
+                                                            0.18f to Color.Transparent,
+                                                            0.30f to Color.Black.copy(alpha = 0.70f),
+                                                            0.46f to Color.Black,
+                                                            1.00f to Color.Black
+                                                        ),
+                                                        blendMode = BlendMode.DstIn
                                                     )
+                                                }
+                                                .blur(if (hasBanner) 6.dp else 10.dp)
+                                        )
+                                    }
+
+                                    // Layer 3: Balanced vignette so artwork stays vibrant while text pops
+                                    val scrimColor = if (isLight) Color(0xFFFFFFFF) else lerp(cardBg, Color.Black, 0.18f)
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    0.00f to scrimColor.copy(alpha = if (isLight) 0.22f else 0.10f),
+                                                    0.26f to scrimColor.copy(alpha = if (isLight) 0.70f else 0.56f),
+                                                    0.62f to scrimColor.copy(alpha = if (isLight) 0.84f else 0.74f),
+                                                    1.00f to scrimColor.copy(alpha = if (isLight) 0.90f else 0.82f)
                                                 )
                                             )
                                     )
                                 }
 
-                                // Top badges overlay
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = Color.Black.copy(alpha = 0.55f)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .then(
+                                                if (char.avatarFrameUri.isBlank()) {
+                                                    Modifier.border(
+                                                        width = 1.dp,
+                                                        color = if (isLight) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.26f),
+                                                        shape = CircleShape
+                                                    )
+                                                } else Modifier
+                                            ),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        val latestRel = remember(botChats, latestRelationshipsByChat) {
-                                            botChats.mapNotNull { latestRelationshipsByChat[it.id] }
-                                                .maxByOrNull { it.timestamp }
-                                        }
-                                        val relText = remember(char, latestRel) {
-                                            val relTitle = latestRel?.status?.takeIf { it.isNotBlank() }
-                                                ?: char.getEffectiveInitialRelTitle()
-                                            val relPercent = latestRel?.trustScore
-                                                ?: char.getEffectiveInitialRelPercent()
-                                            val sign = if (relPercent > 0) "+" else ""
-                                            val board = char.getParsedRelationshipBoard()
-                                            val icon = if (board != null && board.edges.isNotEmpty()) "🕸" else "📊"
-                                            "$icon $relTitle • $sign$relPercent%"
-                                        }
-                                        AdaptiveIconText(
-                                            text = relText,
-                                            textStyle = MaterialTheme.typography.labelSmall,
-                                            textColor = Color.White,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            iconSize = 12.dp,
-                                            spacing = 4.dp,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        AvatarImage(
+                                            uri = char.avatarUri,
+                                            contentDescription = char.uiName,
+                                            size = 52.dp,
+                                            frameUri = char.avatarFrameUri,
+                                            accentTintIntensity = userSettings.accentTintIntensity
                                         )
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        if (chatCount > 1) {
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = char.uiName,
+                                                color = primaryLabel,
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (isPinned) {
+                                                Icon(
+                                                    imageVector = Icons.Default.PushPin,
+                                                    contentDescription = null,
+                                                    tint = accentTextColor,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                            if (chatCount > 1) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = accentFillColor.copy(alpha = if (isLight) 0.16f else 0.24f)
+                                                ) {
+                                                    Text(
+                                                        text = if (isEn) "$chatCount" else "$chatCount вет.",
+                                                        color = accentTextColor,
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(2.dp))
+
+                                        Text(
+                                            text = subtitleText,
+                                            color = if (isLight) primaryLabel.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.78f),
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+
+                                        Spacer(modifier = Modifier.height(5.dp))
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
                                             Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = MaterialTheme.colorScheme.primary
+                                                shape = CircleShape,
+                                                color = if (isLight) {
+                                                    Color.Black.copy(alpha = 0.07f)
+                                                } else {
+                                                    Color.White.copy(alpha = 0.12f)
+                                                },
+                                                border = BorderStroke(
+                                                    0.5.dp,
+                                                    if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
+                                                )
                                             ) {
-                                                AdaptiveIconText(
-                                                    text = "💬 $chatCount ветки",
-                                                    textStyle = MaterialTheme.typography.labelSmall,
-                                                    textColor = MaterialTheme.colorScheme.onPrimary,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    iconSize = 12.dp,
-                                                    spacing = 4.dp,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                Text(
+                                                    text = relText,
+                                                    color = if (isLight) primaryLabel.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.90f),
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            if (char.author.isNotBlank()) {
+                                                Text(
+                                                    text = "@${char.author.removePrefix("@")}",
+                                                    color = if (isLight) secondaryLabel else Color.White.copy(alpha = 0.62f),
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
-
-                                        if (isPinned) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.primary
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                                ) {
-                                                    Icon(
-                                                        Icons.Default.PushPin,
-                                                        contentDescription = "Закреплен",
-                                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(3.dp))
-                                                    Text(
-                                                        text = "Закреплен",
-                                                        fontSize = 9.5.sp,
-                                                        color = MaterialTheme.colorScheme.onPrimary,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                            }
-                                        }
                                     }
+
+                                    Spacer(modifier = Modifier.width(6.dp))
+
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = if (isLight) secondaryLabel.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.55f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
+                        }
 
-                            // Card Content below Banner
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AvatarImage(
-                                    uri = char.avatarUri,
-                                    contentDescription = char.name,
-                                    size = 48.dp,
-                                    frameUri = char.avatarFrameUri,
-                                    accentTintIntensity = userSettings.accentTintIntensity
-                                )
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = char.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-
-                                        if (char.author.isNotBlank()) {
-                                            Text(
-                                                text = "by ${char.author}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontSize = 11.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(2.dp))
+                        // Actions moved out of the row into a clean long-press popup menu
+                        DropdownMenu(
+                            expanded = showRowMenu,
+                            onDismissRequest = { showRowMenu = false },
+                            shape = RoundedCornerShape(20.dp),
+                            containerColor = cardBg.copy(alpha = 0.96f),
+                            tonalElevation = 0.dp,
+                            shadowElevation = 14.dp,
+                            border = BorderStroke(0.75.dp, hairlineBorder)
+                        ) {
+                            DropdownMenuItem(
+                                text = {
                                     Text(
-                                        text = if (chatCount > 1 && latestChat != null) "Последний: ${latestChat.title}" else if (latestChat != null) latestChat.title else char.greetingMessage.ifBlank { "Нажмите, чтобы начать диалог" },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = if (char.isPinned) (if (isEn) "Unpin" else "Открепить") else (if (isEn) "Pin" else "Закрепить"),
+                                        color = primaryLabel,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Medium
                                     )
-
-                                    val tagsList = remember(char.tags) {
-                                        try {
-                                            val arr = JSONArray(char.tags)
-                                            val list = mutableListOf<String>()
-                                            for (i in 0 until arr.length()) {
-                                                val t = arr.optString(i, "").trim()
-                                                if (t.isNotBlank()) list.add(t)
-                                            }
-                                            list
-                                        } catch (_: Exception) {
-                                            emptyList<String>()
-                                        }
-                                    }
-
-                                    if (tagsList.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            tagsList.forEach { tag ->
-                                                Surface(
-                                                    shape = RoundedCornerShape(4.dp),
-                                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
-                                                ) {
-                                                    Text(
-                                                        text = "#$tag",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(6.dp))
-
-                                // Pin Toggle Button
-                                IconButton(
-                                    onClick = { onTogglePinCharacter(char.id, !char.isPinned) },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
+                                },
+                                leadingIcon = {
                                     Icon(
                                         imageVector = if (char.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                                        contentDescription = if (char.isPinned) "Открепить" else "Закрепить",
-                                        tint = if (char.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(18.dp)
+                                        contentDescription = null,
+                                        tint = if (char.isPinned) accentTextColor else secondaryLabel,
+                                        modifier = Modifier.size(19.dp)
                                     )
-                                }
-
-                                // Folder Assign Button
-                                IconButton(
-                                    onClick = { botForFolderAssign = char },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    val inFolder = customFolders.any { it.characterIds.contains(char.id) }
+                                },
+                                onClick = {
+                                    showRowMenu = false
+                                    onTogglePinCharacter(char.id, !char.isPinned)
+                                },
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (isEn) "Folders" else "Папки",
+                                        color = primaryLabel,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
+                                leadingIcon = {
                                     Icon(
                                         imageVector = if (inFolder) Icons.Default.Folder else Icons.Outlined.Folder,
-                                        contentDescription = "Папки",
-                                        tint = if (inFolder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(18.dp)
+                                        contentDescription = null,
+                                        tint = if (inFolder) accentTextColor else secondaryLabel,
+                                        modifier = Modifier.size(19.dp)
                                     )
-                                }
-
-                                IconButton(
-                                    onClick = { onEditCharacter(char.id) },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
+                                },
+                                onClick = {
+                                    showRowMenu = false
+                                    botForFolderAssign = char
+                                },
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (isEn) "Edit character" else "Редактировать",
+                                        color = primaryLabel,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
+                                leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "Редактировать персонажа",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(17.dp)
+                                        imageVector = Icons.Outlined.Edit,
+                                        contentDescription = null,
+                                        tint = secondaryLabel,
+                                        modifier = Modifier.size(19.dp)
                                     )
-                                }
-
-                                if (chatCount > 1) {
-                                    OutlinedButton(
-                                        onClick = { onOpenChatChooser(char) },
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                    ) {
-                                        Text("Выбрать", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                } else if (chatCount == 1) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                        contentDescription = "Открыть",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { onCharacterClick(char.id) },
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                    ) {
-                                        Text("Начать", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
+                                },
+                                onClick = {
+                                    showRowMenu = false
+                                    onEditCharacter(char.id)
+                                },
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
                         }
                     }
                 }
@@ -1802,7 +2553,7 @@ fun VaultChatsTab(
                                         }
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    AvatarImage(uri = bot.avatarUri, contentDescription = bot.name, size = 28.dp)
+                                    AvatarImage(uri = bot.avatarUri, frameUri = bot.avatarFrameUri, contentDescription = bot.name, size = 28.dp)
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = bot.name,
@@ -1874,7 +2625,7 @@ fun VaultChatsTab(
             onDismissRequest = { botForFolderAssign = null },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AvatarImage(uri = bot.avatarUri, contentDescription = bot.name, size = 32.dp)
+                    AvatarImage(uri = bot.avatarUri, frameUri = bot.avatarFrameUri, contentDescription = bot.name, size = 32.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(text = "Папки: ${bot.name}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                 }
@@ -1965,15 +2716,21 @@ fun VaultBotInspectDialog(
     onImportAndChat: () -> Unit,
     onEditCharacter: (() -> Unit)? = null
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f)
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 540.dp)
+                .fillMaxHeight(0.86f)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Header Banner
-                Box(modifier = Modifier.fillMaxWidth().height(140.dp)) {
+                Box(modifier = Modifier.fillMaxWidth().height(152.dp)) {
                     if (bot.bannerUri.isNotBlank()) {
                         AppAsyncImage(
                             model = bot.bannerUri,
@@ -2004,29 +2761,48 @@ fun VaultBotInspectDialog(
                     }
 
                     Row(
-                        modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AvatarImage(uri = bot.avatarUri, contentDescription = bot.name, size = 56.dp)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(bot.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                            Text("Автор: ${bot.author.ifBlank { "UntitledAI" }}", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
+                        AvatarImage(
+                            uri = bot.avatarUri,
+                            frameUri = bot.avatarFrameUri,
+                            contentDescription = bot.name,
+                            size = 68.dp
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = bot.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Автор: ${bot.author.ifBlank { "UntitledAI" }}",
+                                fontSize = 12.sp,
+                                color = Color.White.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
 
-                val parsedKnowledgeCards = remember(bot.knowledgeCards) {
-                    val list = mutableListOf<Pair<String, String>>()
-                    try {
-                        val arr = org.json.JSONArray(bot.knowledgeCards)
-                        for (i in 0 until arr.length()) {
-                            val obj = arr.getJSONObject(i)
-                            list.add(obj.optString("title") to obj.optString("content"))
-                        }
-                    } catch (_: Exception) {}
-                    list
-                }
+                val parsedKnowledgeCards = remember(bot.knowledgeCards) { bot.parsedKnowledgeCardItems() }
+                val boardSummary = remember(bot.relationshipBoardJson) { bot.parsedRelationshipBoardSummary() }
+                val refImages = remember(bot.referenceImages) { bot.parsedReferenceImagesList() }
+                val relationLabel = remember(
+                    bot.startingRelationship,
+                    bot.customRelationship,
+                    bot.initialRelationshipTitle,
+                    bot.initialRelationshipPercent
+                ) { bot.formatStartingRelationship(isEn = false) }
                 var collapsedKnowledgeIndices by remember(bot.name) { mutableStateOf(setOf<Int>()) }
 
                 // Scrollable details
@@ -2043,6 +2819,32 @@ fun VaultBotInspectDialog(
                         }
                     }
 
+                    if (bot.greetingBannerUri.isNotBlank() || bot.greetingMessage.isNotBlank()) {
+                        item {
+                            Text("Приветствие", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            if (bot.greetingBannerUri.isNotBlank()) {
+                                AppAsyncImage(
+                                    model = bot.greetingBannerUri,
+                                    contentDescription = "Приветственный баннер ${bot.name}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(120.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                )
+                                if (bot.greetingMessage.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                }
+                            }
+                            if (bot.greetingMessage.isNotBlank()) {
+                                Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+                                    Text(bot.greetingMessage, modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+
                     if (bot.personality.isNotBlank()) {
                         item {
                             Text("Характер и лор", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
@@ -2051,12 +2853,93 @@ fun VaultBotInspectDialog(
                         }
                     }
 
-                    if (bot.greetingMessage.isNotBlank()) {
+                    if (bot.appearance.isNotBlank()) {
                         item {
-                            Text("Приветствие", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                            Text("Внешность", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
-                                Text(bot.greetingMessage, modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
+                            Text(bot.appearance, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    if (bot.habits.isNotBlank()) {
+                        item {
+                            Text("Привычки и поведение", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(bot.habits, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    if (bot.likes.isNotBlank() || bot.dislikes.isNotBlank()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (bot.likes.isNotBlank()) {
+                                    Text("Что любит", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                    Text(bot.likes, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (bot.dislikes.isNotBlank()) {
+                                    Text("Что не любит", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                    Text(bot.dislikes, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+
+                    if (relationLabel != null || boardSummary != null) {
+                        item {
+                            Text("Отношения и связи", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (relationLabel != null) {
+                                        Text(
+                                            text = "Стартовые отношения: $relationLabel",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    if (boardSummary != null) {
+                                        Text(
+                                            text = "Доска связей: ${boardSummary.nodeCount} узл., ${boardSummary.edgeCount} связ.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        if (boardSummary.previewNames.isNotEmpty()) {
+                                            Text(
+                                                text = boardSummary.previewNames.take(6).joinToString(" • "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (refImages.isNotEmpty()) {
+                        item {
+                            Text("Референсы (${refImages.size})", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                refImages.take(6).forEach { imgModel ->
+                                    AppAsyncImage(
+                                        model = imgModel,
+                                        contentDescription = "Референс ${bot.name}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(82.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
+                                }
                             }
                         }
                     }
@@ -2064,13 +2947,18 @@ fun VaultBotInspectDialog(
                     if (parsedKnowledgeCards.isNotEmpty()) {
                         item {
                             val allCollapsed = collapsedKnowledgeIndices.size >= parsedKnowledgeCards.size
+                            val importantCount = parsedKnowledgeCards.count { it.isImportant }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Карточки знаний (${parsedKnowledgeCards.size})",
+                                    text = if (importantCount > 0) {
+                                        "Карточки знаний (${parsedKnowledgeCards.size}, важных: $importantCount)"
+                                    } else {
+                                        "Карточки знаний (${parsedKnowledgeCards.size})"
+                                    },
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.primary
@@ -2089,18 +2977,30 @@ fun VaultBotInspectDialog(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = if (allCollapsed) "Развернуть все" else "Свернуть все",
-                                        fontSize = 11.sp
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                parsedKnowledgeCards.forEachIndexed { idx, (title, content) ->
+                                parsedKnowledgeCards.forEachIndexed { idx, card ->
                                     val isCardCollapsed = idx in collapsedKnowledgeIndices
+                                    val cardBg = if (card.isImportant) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                    }
+                                    val cardBorder = if (card.isImportant) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                                        color = cardBg,
+                                        border = BorderStroke(1.dp, cardBorder),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
@@ -2114,12 +3014,40 @@ fun VaultBotInspectDialog(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = title.ifBlank { "Карточка #${idx + 1}" },
-                                                    fontWeight = FontWeight.Bold,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    modifier = Modifier.weight(1f)
-                                                )
+                                                Row(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = if (card.isImportant) {
+                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                                        } else {
+                                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+                                                        }
+                                                    ) {
+                                                        Text(
+                                                            text = if (card.isImportant) "Важная" else "Лор",
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = if (card.isImportant) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                                            },
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = card.title.ifBlank { "Карточка #${idx + 1}" },
+                                                        fontWeight = FontWeight.Bold,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                }
                                                 Icon(
                                                     imageVector = if (isCardCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
                                                     contentDescription = null,
@@ -2131,7 +3059,7 @@ fun VaultBotInspectDialog(
                                                 Column {
                                                     Spacer(modifier = Modifier.height(4.dp))
                                                     Text(
-                                                        text = content,
+                                                        text = card.content,
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
@@ -2143,37 +3071,96 @@ fun VaultBotInspectDialog(
                             }
                         }
                     }
+
+                    if (bot.tags.isNotEmpty()) {
+                        item {
+                            Text("Теги", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                bot.tags.forEach { tag ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                    ) {
+                                        Text(
+                                            text = "#$tag",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 HorizontalDivider()
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Закрыть")
-                    }
-                    if (isAlreadyImported && onEditCharacter != null) {
+                    Button(
+                        onClick = onImportAndChat,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = if (isAlreadyImported) Icons.AutoMirrored.Filled.Chat else Icons.Default.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = {
-                                onDismiss()
-                                onEditCharacter()
-                            },
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Изменить")
-                        }
+                        Text(
+                            text = if (isAlreadyImported) "Перейти в чат" else "Забрать и начать чат",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(onClick = onImportAndChat, shape = RoundedCornerShape(10.dp)) {
-                        Icon(if (isAlreadyImported) Icons.AutoMirrored.Filled.Chat else Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isAlreadyImported) "Перейти в чат" else "Забрать и начать чат")
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "Закрыть",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isAlreadyImported && onEditCharacter != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onEditCharacter()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Изменить",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }

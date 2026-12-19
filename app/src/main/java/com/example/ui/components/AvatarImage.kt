@@ -111,7 +111,7 @@ fun AvatarImage(
         mutableStateOf(peekOrWrapImageBitmap(cleanFrameUri, targetDim))
     }
 
-    if (hasFrame && frameImageBitmap == null && !cleanFrameUri.startsWith("http")) {
+    if (hasFrame && frameImageBitmap == null && !cleanFrameUri.startsWith("http") && !cleanFrameUri.startsWith("drawable://")) {
         LaunchedEffect(cleanFrameUri, targetDim) {
             val loaded = withContext(Dispatchers.IO) {
                 ImageStorageHelper.loadCachedBitmap(context, cleanFrameUri, targetDim)
@@ -233,6 +233,19 @@ fun AvatarImage(
                     contentScale = ContentScale.Fit,
                     modifier = frameModifier
                 )
+            } else if (cleanFrameUri.startsWith("drawable://")) {
+                val resName = cleanFrameUri.removePrefix("drawable://")
+                val resId = remember(resName) {
+                    context.resources.getIdentifier(resName, "drawable", context.packageName)
+                }
+                if (resId != 0) {
+                    Image(
+                        painter = painterResource(id = resId),
+                        contentDescription = "Avatar Frame",
+                        contentScale = ContentScale.Fit,
+                        modifier = frameModifier
+                    )
+                }
             } else if (cleanFrameUri.startsWith("http://") || cleanFrameUri.startsWith("https://")) {
                 val frameRequest = remember(context, cleanFrameUri) {
                     ImageRequest.Builder(context)
