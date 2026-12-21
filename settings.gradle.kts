@@ -25,3 +25,5 @@ dependencyResolutionManagement {
 rootProject.name = "AI Roleplay"
 
 include(":app")
+include(":shared")
+include(":desktopApp")
