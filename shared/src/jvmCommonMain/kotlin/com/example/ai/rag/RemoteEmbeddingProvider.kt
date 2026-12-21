@@ -1,6 +1,6 @@
 package com.example.ai.rag
 
-import android.util.Log
+import com.example.platform.PlatformLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -65,10 +65,10 @@ class RemoteEmbeddingProvider(
             }
 
             // Fallback: если удаленный API недоступен, возвращает 402/404 или нет embeddings endpoint
-            Log.d("RAG_EMBED", "Remote embedding API unavailable or failed, falling back to local semantic vectorizer.")
+            PlatformLog.d("RAG_EMBED", "Remote embedding API unavailable or failed, falling back to local semantic vectorizer.")
             LocalEmbeddingGenerator.generateVector(cleanText)
         } catch (e: Exception) {
-            Log.e("RAG_EMBED", "Remote embedding error: ${e.message}, using local fallback.", e)
+            PlatformLog.e("RAG_EMBED", "Remote embedding error: ${e.message}, using local fallback.", e)
             LocalEmbeddingGenerator.generateVector(cleanText)
         }
     }
@@ -113,11 +113,11 @@ class RemoteEmbeddingProvider(
                 }
             } else {
                 val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-                Log.w("RAG_EMBED", "Google embedding ($modelName) failed with code $code: $err")
+                PlatformLog.w("RAG_EMBED", "Google embedding ($modelName) failed with code $code: $err")
             }
             null
         } catch (e: Exception) {
-            Log.w("RAG_EMBED", "Google embedding ($modelName) exception: ${e.message}")
+            PlatformLog.w("RAG_EMBED", "Google embedding ($modelName) exception: ${e.message}")
             null
         }
     }
@@ -172,11 +172,11 @@ class RemoteEmbeddingProvider(
                 }
             } else {
                 val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-                Log.w("RAG_EMBED", "OpenAI/OpenRouter embedding failed with code $code: $err")
+                PlatformLog.w("RAG_EMBED", "OpenAI/OpenRouter embedding failed with code $code: $err")
             }
             null
         } catch (e: Exception) {
-            Log.w("RAG_EMBED", "OpenAI embedding exception: ${e.message}")
+            PlatformLog.w("RAG_EMBED", "OpenAI embedding exception: ${e.message}")
             null
         }
     }

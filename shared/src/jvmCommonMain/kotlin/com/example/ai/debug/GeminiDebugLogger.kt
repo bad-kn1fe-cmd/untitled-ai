@@ -1,6 +1,6 @@
 package com.example.ai.debug
 
-import android.util.Log
+import com.example.platform.PlatformLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.Headers
@@ -150,7 +150,7 @@ object GeminiDebugLogger {
         )
         val line = "[${now()}] [START] 1. Request started: ID=$requestId, Model=$model, Streaming=$isStreaming"
         session.logLines.add(line)
-        Log.d(TAG, "[$requestId] $line")
+        PlatformLog.d(TAG, "[$requestId] $line")
 
         _activeSession.value = session
         val currentList = _sessions.value.toMutableList()
@@ -182,9 +182,9 @@ object GeminiDebugLogger {
         session.logLines.add(line1)
         session.logLines.add(line2)
         session.logLines.add(line3)
-        Log.d(TAG, "[$requestId] $line1")
-        Log.d(TAG, "[$requestId] $line2")
-        Log.d(TAG, "[$requestId] $line3")
+        PlatformLog.d(TAG, "[$requestId] $line1")
+        PlatformLog.d(TAG, "[$requestId] $line2")
+        PlatformLog.d(TAG, "[$requestId] $line3")
         notifySessionUpdated(session)
     }
 
@@ -233,7 +233,7 @@ object GeminiDebugLogger {
         val tokenInfo = if (totalTokens != null) ", totalTokens=$totalTokens" else ""
         val line = "[${now()}] [CHUNK #$chunkIndex] 6,7,8,9. Chunk size: $byteSize bytes, piece: \"$cleanPreview\", cumulChars: ${session.totalCharsReceived}$tokenInfo$finishInfo"
         session.logLines.add(line)
-        Log.d(TAG, "[$requestId] $line")
+        PlatformLog.d(TAG, "[$requestId] $line")
         notifySessionUpdated(session)
     }
 
@@ -246,7 +246,7 @@ object GeminiDebugLogger {
         }
         val line = "[${now()}] [STREAM_END] 12. Streaming finished normally. Total chunks: ${session.chunksCount}, Total chars: ${session.totalCharsReceived}"
         session.logLines.add(line)
-        Log.d(TAG, "[$requestId] $line")
+        PlatformLog.d(TAG, "[$requestId] $line")
         notifySessionUpdated(session)
     }
 
@@ -256,7 +256,7 @@ object GeminiDebugLogger {
         session.connectionClosedTimeMs = System.currentTimeMillis()
         val line = "[${now()}] [HTTP_CLOSE] 13. HTTP connection closed"
         session.logLines.add(line)
-        Log.d(TAG, "[$requestId] $line")
+        PlatformLog.d(TAG, "[$requestId] $line")
         notifySessionUpdated(session)
     }
 
@@ -271,7 +271,7 @@ object GeminiDebugLogger {
         val duration = session.endTimeMs!! - session.startTimeMs
         val line = "[${now()}] [SUCCESS] 16. Final assembled text received (length: ${finalText.length} chars, total time: ${duration}ms)"
         session.logLines.add(line)
-        Log.d(TAG, "[$requestId] $line")
+        PlatformLog.d(TAG, "[$requestId] $line")
         notifySessionUpdated(session)
     }
 
@@ -293,18 +293,18 @@ object GeminiDebugLogger {
         val excClass = exception?.javaClass?.simpleName ?: "None"
         val line1 = "[${now()}] [ERROR] 14. Exception: $excClass - $errorMsg"
         session.logLines.add(line1)
-        Log.e(TAG, "[$requestId] $line1", exception)
+        PlatformLog.e(TAG, "[$requestId] $line1", exception)
 
         if (isTimeout) {
             val lineTimeout = "[${now()}] [TIMEOUT] 15. Request timed out while waiting for Gemini response / chunks"
             session.logLines.add(lineTimeout)
-            Log.e(TAG, "[$requestId] $lineTimeout")
+            PlatformLog.e(TAG, "[$requestId] $lineTimeout")
         }
 
         if (emptyReason != null) {
             val lineReason = "[${now()}] [EMPTY_DECISION] 17. Reason app decided \"Ответ Gemini не пришел\": $emptyReason"
             session.logLines.add(lineReason)
-            Log.e(TAG, "[$requestId] $lineReason")
+            PlatformLog.e(TAG, "[$requestId] $lineReason")
         }
 
         notifySessionUpdated(session)
@@ -315,7 +315,7 @@ object GeminiDebugLogger {
         val session = findSession(requestId) ?: return
         val line = "[${now()}] [$eventName] $details"
         session.logLines.add(line)
-        Log.d(TAG, "[$requestId] $line")
+        PlatformLog.d(TAG, "[$requestId] $line")
         notifySessionUpdated(session)
     }
 

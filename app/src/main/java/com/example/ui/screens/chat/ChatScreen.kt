@@ -3668,9 +3668,10 @@ fun MessageItemView(
                     }
                 }
             } else {
-                if (!message.audioFilePath.isNullOrBlank()) {
+                val audioPath = message.audioFilePath
+                if (!audioPath.isNullOrBlank()) {
                     VoiceMessagePlayer(
-                        audioFilePath = message.audioFilePath,
+                        audioFilePath = audioPath,
                         durationSec = message.audioDurationSec,
                         recognizedText = message.content,
                         accentColor = Color(userSettings.accentColorLong),
@@ -4329,9 +4330,10 @@ fun RagDebugDialog(
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text("Ключи: ${chunk.keywords.joinToString(", ")}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                if (chunk.embedding != null) {
-                                    val embType = if (chunk.embedding.size == com.example.ai.rag.LocalEmbeddingGenerator.DIMENSION) "локальный" else "AI API"
-                                    Text("Вектор активен ($embType, dim ${chunk.embedding.size}): [${chunk.embedding.take(4).joinToString(", ")}...]", style = MaterialTheme.typography.labelSmall, color = Color(0xFF10B981))
+                                val emb = chunk.embedding
+                                if (emb != null) {
+                                    val embType = if (emb.size == com.example.ai.rag.LocalEmbeddingGenerator.DIMENSION) "локальный" else "AI API"
+                                    Text("Вектор активен ($embType, dim ${emb.size}): [${emb.take(4).joinToString(", ")}...]", style = MaterialTheme.typography.labelSmall, color = Color(0xFF10B981))
                                 } else {
                                     Text("Вектор отсутствует", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                                 }

@@ -1606,9 +1606,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         appendLine("✨ **${draft.assistantMessage}**")
                         appendLine()
                         appendLine("Я создал бота **«$botName»** и автоматически заполнил все поля:")
-                        if (!draft.shortDescription.isNullOrBlank()) appendLine("• **Описание:** ${draft.shortDescription}")
-                        if (!draft.personality.isNullOrBlank()) appendLine("• **Характер:** ${draft.personality.take(160)}${if (draft.personality.length > 160) "..." else ""}")
-                        if (!draft.appearance.isNullOrBlank()) appendLine("• **Внешность:** ${draft.appearance.take(140)}${if (draft.appearance.length > 140) "..." else ""}")
+                        draft.shortDescription?.takeIf { it.isNotBlank() }?.let { appendLine("• **Описание:** $it") }
+                        draft.personality?.takeIf { it.isNotBlank() }?.let { appendLine("• **Характер:** ${it.take(160)}${if (it.length > 160) "..." else ""}") }
+                        draft.appearance?.takeIf { it.isNotBlank() }?.let { appendLine("• **Внешность:** ${it.take(140)}${if (it.length > 140) "..." else ""}") }
                         appendLine()
                         append("✅ Открываю редактор персонажа с уже заполненными полями!")
                     }

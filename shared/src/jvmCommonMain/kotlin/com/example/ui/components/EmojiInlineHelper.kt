@@ -88,10 +88,10 @@ object EmojiInlineHelper {
         collectedEmojis: MutableSet<String>?
     ) {
         if (text.isEmpty()) return
-        val isEmojiImagePack = iconPack == EmojiPackManager.PACK_TWEMOJI ||
-                iconPack == EmojiPackManager.PACK_NOTO ||
-                iconPack == EmojiPackManager.PACK_BLOB ||
-                iconPack == EmojiPackManager.PACK_OPENMOJI
+        val isEmojiImagePack = iconPack == "twemoji" ||
+                iconPack == "noto" ||
+                iconPack == "blob" ||
+                iconPack == "openmoji"
 
         if (!isEmojiImagePack || !mayContainEmoji(text)) {
             builder.append(text)

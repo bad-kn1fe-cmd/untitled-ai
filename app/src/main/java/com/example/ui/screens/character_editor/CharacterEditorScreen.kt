@@ -502,68 +502,68 @@ fun CharacterEditorScreen(
 
     val applyDraftToEditorFields: (com.example.ai.engine.GeneratedBotDraft) -> List<String> = { draft ->
         val updated = mutableListOf<String>()
-        if (!draft.name.isNullOrBlank()) {
-            name = draft.name
+        draft.name?.takeIf { it.isNotBlank() }?.let {
+            name = it
             updated.add("Имя")
         }
-        if (draft.age != null && draft.age > 0) {
-            ageText = draft.age.toString()
+        draft.age?.takeIf { it > 0 }?.let {
+            ageText = it.toString()
             updated.add("Возраст")
         }
-        if (!draft.shortDescription.isNullOrBlank()) {
-            shortDescription = draft.shortDescription
+        draft.shortDescription?.takeIf { it.isNotBlank() }?.let {
+            shortDescription = it
             updated.add("Краткое описание")
         }
-        if (!draft.personality.isNullOrBlank()) {
-            personality = draft.personality
+        draft.personality?.takeIf { it.isNotBlank() }?.let {
+            personality = it
             updated.add("Характер")
         }
-        if (!draft.appearance.isNullOrBlank()) {
-            appearance = draft.appearance
+        draft.appearance?.takeIf { it.isNotBlank() }?.let {
+            appearance = it
             updated.add("Внешность")
         }
-        if (!draft.habits.isNullOrBlank()) {
-            habits = draft.habits
+        draft.habits?.takeIf { it.isNotBlank() }?.let {
+            habits = it
             updated.add("Привычки")
         }
-        if (!draft.likes.isNullOrBlank()) {
-            likes = draft.likes
+        draft.likes?.takeIf { it.isNotBlank() }?.let {
+            likes = it
             updated.add("Любит")
         }
-        if (!draft.dislikes.isNullOrBlank()) {
-            dislikes = draft.dislikes
+        draft.dislikes?.takeIf { it.isNotBlank() }?.let {
+            dislikes = it
             updated.add("Не любит")
         }
-        if (!draft.greetingMessage.isNullOrBlank()) {
-            greetingMessage = draft.greetingMessage
+        draft.greetingMessage?.takeIf { it.isNotBlank() }?.let {
+            greetingMessage = it
             updated.add("Приветствие")
         }
-        if (!draft.tags.isNullOrEmpty()) {
-            tagsText = draft.tags.joinToString(", ")
+        draft.tags?.takeIf { it.isNotEmpty() }?.let {
+            tagsText = it.joinToString(", ")
             updated.add("Теги")
         }
         val validVoices = setOf("natural", "cheeky", "formal", "shy", "gentle", "cold", "playful")
-        if (!draft.voiceStyle.isNullOrBlank() && draft.voiceStyle.lowercase() in validVoices) {
-            voiceStyle = draft.voiceStyle.lowercase()
+        draft.voiceStyle?.takeIf { it.isNotBlank() && it.lowercase() in validVoices }?.let {
+            voiceStyle = it.lowercase()
             updated.add("Стиль речи")
         }
         val validFormalities = setOf("adaptive", "informal", "formal")
-        if (!draft.communicationFormality.isNullOrBlank() && draft.communicationFormality.lowercase() in validFormalities) {
-            communicationFormality = draft.communicationFormality.lowercase()
+        draft.communicationFormality?.takeIf { it.isNotBlank() && it.lowercase() in validFormalities }?.let {
+            communicationFormality = it.lowercase()
         }
         val validRels = setOf("strangers", "friends", "lovers", "enemies", "rivals", "colleagues", "custom")
-        if (!draft.startingRelationship.isNullOrBlank() && draft.startingRelationship.lowercase() in validRels) {
-            startingRelationship = draft.startingRelationship.lowercase()
+        draft.startingRelationship?.takeIf { it.isNotBlank() && it.lowercase() in validRels }?.let {
+            startingRelationship = it.lowercase()
             updated.add("Отношения")
         }
-        if (!draft.customRelationship.isNullOrBlank()) {
-            customRelationship = draft.customRelationship
+        draft.customRelationship?.takeIf { it.isNotBlank() }?.let {
+            customRelationship = it
         }
-        if (!draft.initialRelationshipTitle.isNullOrBlank()) {
-            initialRelationshipTitle = draft.initialRelationshipTitle
+        draft.initialRelationshipTitle?.takeIf { it.isNotBlank() }?.let {
+            initialRelationshipTitle = it
         }
-        if (!draft.knowledgeCards.isNullOrEmpty()) {
-            draft.knowledgeCards.forEach { (title, content) ->
+        draft.knowledgeCards?.takeIf { it.isNotEmpty() }?.let { draftCards ->
+            draftCards.forEach { (title, content) ->
                 val existingIdx = knowledgeCards.indexOfFirst { it.title.equals(title, ignoreCase = true) }
                 if (existingIdx >= 0) {
                     knowledgeCards[existingIdx] = knowledgeCards[existingIdx].copy(title = title, content = content)
@@ -572,7 +572,7 @@ fun CharacterEditorScreen(
                 }
             }
             syncKnowledgeCardsToSaved()
-            updated.add("Карточки лора (${draft.knowledgeCards.size})")
+            updated.add("Карточки лора (${draftCards.size})")
         }
         val updatedBoard = RelationshipBoardHelper.parseBoard(
             json = relationshipBoardJson,

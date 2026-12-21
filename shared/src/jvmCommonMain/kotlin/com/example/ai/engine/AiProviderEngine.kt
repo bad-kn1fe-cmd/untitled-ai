@@ -622,7 +622,7 @@ object AiProviderEngine {
                     val audioFile = java.io.File(msg.audioFilePath)
                     if (audioFile.exists() && audioFile.length() > 0L) {
                         val bytes = audioFile.readBytes()
-                        val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                        val base64 = java.util.Base64.getEncoder().encodeToString(bytes)
                         val inlineAudio = JSONObject().put("mimeType", "audio/mp4").put("data", base64)
                         parts.put(JSONObject().put("inlineData", inlineAudio))
                     }

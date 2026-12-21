@@ -6,10 +6,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
-interface EmbeddingProvider {
-    suspend fun getEmbedding(text: String): FloatArray?
-}
-
 interface TagExtractor {
     suspend fun extractTags(text: String): Set<String>
 }

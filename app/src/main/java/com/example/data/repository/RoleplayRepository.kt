@@ -601,8 +601,9 @@ class RoleplayRepository(private val db: AppDatabase) {
         val isAssistant = character.isAssistant
 
         // Resolve AI provider profile and effective token budget
-        val textProfile = if (chat.providerProfileId != null) {
-            db.aiProviderDao().getProfileById(chat.providerProfileId)
+        val providerProfileId = chat.providerProfileId
+        val textProfile = if (providerProfileId != null) {
+            db.aiProviderDao().getProfileById(providerProfileId)
         } else {
             db.aiProviderDao().getDefaultTextProfile()
         } ?: return@withContext Result.failure(
