@@ -24,4 +24,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "AI Roleplay"
 
-include(":app", ":backdrop")
+val desktopOnly = providers.gradleProperty("desktopOnly").orNull?.toBoolean() == true
+if (desktopOnly) {
+  include(":shared", ":desktopApp")
+} else {
+  include(":app", ":backdrop", ":shared", ":desktopApp")
+}
