@@ -1,0 +1,68 @@
+name: Build KMP Desktop (Linux & Windows)
+
+on:
+  push:
+    branches: [ main, WIP, feat/kmp-desktop ]
+  pull_request:
+    branches: [ main, WIP ]
+  workflow_dispatch:
+
+jobs:
+  build-desktop:
+    name: Build Desktop (${{ matrix.os-name }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            os-name: linux-x64
+            gradle-task: :desktopApp:createDistributable
+            package-task: :desktopApp:packageDeb
+            artifact-path: |
+              desktopApp/build/compose/binaries/main/app/
+              desktopApp/build/compose/binaries/main/deb/
+          - runner: windows-latest
+            os-name: windows-x64
+            gradle-task: :desktopApp:createDistributable
+            package-task: :desktopApp:packageMsi
+            artifact-path: |
+              desktopApp/build/compose/binaries/main/app/
+              desktopApp/build/compose/binaries/main/msi/
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev fakeroot rpm libgl1 libgtk-3-0 libfontconfig1
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile KMP modules
+        run: ./gradlew -PdesktopOnly=true :shared:compileKotlinDesktop :desktopApp:compileKotlinDesktop --no-daemon
+
+      - name: Build Distributable
+        run: ./gradlew -PdesktopOnly=true ${{ matrix.gradle-task }} --no-daemon
+
+      - name: Build Native Installer
+        run: ./gradlew -PdesktopOnly=true ${{ matrix.package-task }} --no-daemon
+        continue-on-error: true
+
+      - name: Upload Desktop Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: untitled-ai-desktop-${{ matrix.os-name }}
+          path: ${{ matrix.artifact-path }}
+          if-no-files-found: warn
+          retention-days: 30
