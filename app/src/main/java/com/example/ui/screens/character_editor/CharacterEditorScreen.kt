@@ -118,6 +118,8 @@ fun CharacterEditorScreen(
     var ageText by rememberSaveable(charKey) { mutableStateOf((character?.age ?: 18).toString()) }
     var birthDate by rememberSaveable(charKey) { mutableStateOf(character?.birthDate ?: "") }
     var voiceStyle by rememberSaveable(charKey) { mutableStateOf(character?.voiceStyle ?: "cheeky") }
+    var useCustomSystemPrompt by rememberSaveable(charKey) { mutableStateOf(character?.useCustomSystemPrompt ?: false) }
+    var customSystemPrompt by rememberSaveable(charKey) { mutableStateOf(character?.customSystemPrompt ?: "") }
     var startingRelationship by rememberSaveable(charKey) { mutableStateOf(character?.startingRelationship ?: "strangers") }
     var customRelationship by rememberSaveable(charKey) { mutableStateOf(character?.customRelationship ?: "") }
     var initialRelationshipTitle by rememberSaveable(charKey) { mutableStateOf(character?.initialRelationshipTitle ?: "") }
@@ -355,6 +357,8 @@ fun CharacterEditorScreen(
             communicationFormality = character.communicationFormality
             avatarFrameUri = character.avatarFrameUri
             author = character.author
+            useCustomSystemPrompt = character.useCustomSystemPrompt
+            customSystemPrompt = character.customSystemPrompt
             tagsText = try {
                 val arr = JSONArray(character.tags)
                 (0 until arr.length()).map { arr.getString(it) }.joinToString(", ")
@@ -429,6 +433,8 @@ fun CharacterEditorScreen(
                     if (imported.bannerUri.isNotBlank()) bannerUri = imported.bannerUri
                     if (imported.greetingBannerUri.isNotBlank()) greetingBannerUri = imported.greetingBannerUri
                     author = imported.author.ifBlank { "UntitledAI" }
+                    useCustomSystemPrompt = imported.useCustomSystemPrompt
+                    customSystemPrompt = imported.customSystemPrompt
                     if (imported.communicationFormality.isNotBlank()) communicationFormality = imported.communicationFormality
                     if (imported.startingRelationship.isNotBlank()) startingRelationship = imported.startingRelationship
                     if (imported.customRelationship.isNotBlank()) customRelationship = imported.customRelationship
@@ -675,7 +681,9 @@ fun CharacterEditorScreen(
             greetingBannerUri = greetingBannerUri.trim(),
             communicationFormality = communicationFormality,
             avatarFrameUri = avatarFrameUri.trim(),
-            isAdult = isAdult
+            isAdult = isAdult,
+            useCustomSystemPrompt = useCustomSystemPrompt,
+            customSystemPrompt = customSystemPrompt.trim()
         )
     }
 
@@ -1455,6 +1463,78 @@ fun CharacterEditorScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp)
                             )
+                        }
+
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (useCustomSystemPrompt) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                            Text(
+                                                text = if (isEn) "Custom System Prompt" else "Свой системный промпт",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = if (isEn) {
+                                                    "Disables the standard engine prompt and uses yours instead"
+                                                } else {
+                                                    "Выключает стандартный промпт и использует ваш"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = useCustomSystemPrompt,
+                                            onCheckedChange = { useCustomSystemPrompt = it }
+                                        )
+                                    }
+
+                                    AnimatedVisibility(visible = useCustomSystemPrompt) {
+                                        OutlinedTextField(
+                                            value = customSystemPrompt,
+                                            onValueChange = { customSystemPrompt = it },
+                                            label = { Text(if (isEn) "System Prompt" else "Текст системного промпта") },
+                                            placeholder = {
+                                                Text(
+                                                    if (isEn) {
+                                                        "You are {{char}}. Talking to {{user}}..."
+                                                    } else {
+                                                        "Ты играешь роль {{char}}. Общаешься с {{user}}..."
+                                                    }
+                                                )
+                                            },
+                                            supportingText = {
+                                                Text(
+                                                    if (isEn) "Supports {{char}} and {{user}} placeholders"
+                                                    else "Поддерживаются {{char}} и {{user}}"
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            minLines = 4,
+                                            maxLines = 10,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -3077,6 +3157,8 @@ fun CharacterEditorScreen(
                                     if (imported.greetingBannerUri.isNotBlank()) greetingBannerUri = imported.greetingBannerUri
 
                                     author = imported.author.ifBlank { "UntitledAI" }
+                                    useCustomSystemPrompt = imported.useCustomSystemPrompt
+                                    customSystemPrompt = imported.customSystemPrompt
                                     if (imported.communicationFormality.isNotBlank()) communicationFormality = imported.communicationFormality
                                     if (imported.startingRelationship.isNotBlank()) startingRelationship = imported.startingRelationship
                                     if (imported.customRelationship.isNotBlank()) customRelationship = imported.customRelationship

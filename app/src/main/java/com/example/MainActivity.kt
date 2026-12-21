@@ -48,13 +48,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -102,11 +105,9 @@ import com.example.ui.screens.debug.GeminiDebugScreen
 import com.example.ui.studio.StudioLayoutManager
 import com.example.ui.studio.StudioModeScreen
 import com.example.ui.studio.studioElement
-import com.example.ui.screens.comics.*
 import com.example.ui.screens.vault.VaultHubScreen
 import com.example.data.local.entity.CharacterEntity
 import com.example.data.local.entity.ChatEntity
-import com.example.data.local.entity.ComicEntity
 import com.example.ui.theme.AiRoleplayTheme
 import com.example.ui.viewmodels.MainViewModel
 import com.example.util.BackgroundGenerationManager
@@ -420,7 +421,6 @@ open class MainActivity : ComponentActivity() {
                         val latestRelationshipsByChat by viewModel.latestRelationshipsByChat.collectAsStateWithLifecycle()
                         val connectivityWarning by viewModel.connectivityWarning.collectAsStateWithLifecycle()
                         val returnedFailedMessageText by viewModel.returnedFailedMessageText.collectAsStateWithLifecycle()
-                        val allComics by viewModel.allComics.collectAsStateWithLifecycle()
 
                         val canPublishToGithub = userSettings.githubAccessToken.isNotBlank() &&
                             userSettings.githubRepoWriteAccess
@@ -1374,54 +1374,6 @@ open class MainActivity : ComponentActivity() {
                           else flowOf(emptyList())
                       }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-                      var isGeneratingComic by remember { mutableStateOf(false) }
-                      var comicProgressStatus by remember { mutableStateOf("") }
-                      var comicErrorMessage by remember { mutableStateOf<String?>(null) }
-                      var activeComicToView by remember { mutableStateOf<ComicEntity?>(null) }
-                      var showComicsGallery by remember { mutableStateOf(false) }
-
-                      if (isReadyActiveChat && isGeneratingComic) {
-                          ComicProgressDialog(
-                              statusText = comicProgressStatus,
-                              onCancel = { isGeneratingComic = false }
-                          )
-                      }
-
-                      if (isReadyActiveChat && comicErrorMessage != null) {
-                          ComicErrorDialog(
-                              errorMessage = comicErrorMessage ?: "",
-                              onDismiss = { comicErrorMessage = null }
-                          )
-                      }
-
-                      if (isReadyActiveChat && activeComicToView != null) {
-                          ComicViewerDialog(
-                              comic = activeComicToView!!,
-                              onDismiss = { activeComicToView = null },
-                              onDelete = {
-                                  viewModel.deleteComic(activeComicToView!!)
-                                  activeComicToView = null
-                              }
-                          )
-                      }
-
-                      if (isReadyActiveChat && showComicsGallery) {
-                          val chatComics = remember(allComics, hostChatId) {
-                              allComics.filter { it.chatId == hostChatId }
-                          }
-                          ComicsGalleryDialog(
-                              comics = chatComics.ifEmpty { allComics },
-                              onDismiss = { showComicsGallery = false },
-                              onSelectComic = { comic ->
-                                  showComicsGallery = false
-                                  activeComicToView = comic
-                              },
-                              onDeleteComic = { comic ->
-                                  viewModel.deleteComic(comic)
-                              }
-                          )
-                      }
-
                       Box(
                           modifier = Modifier
                               .fillMaxSize()
@@ -1640,39 +1592,6 @@ open class MainActivity : ComponentActivity() {
                               },
                               onDeleteChat = { targetChatId ->
                                   viewModel.deleteChat(targetChatId) {}
-                              },
-                              onGenerateComic = { chapterTitle, chapterSummaryText, style, panelCount, selectedProviderId, civitaiModelAir, customPrompt, negativePrompt ->
-                                  val charId = resolvedChar?.id ?: return@ChatScreen
-                                  isGeneratingComic = true
-                                  comicProgressStatus = "Инициализация генерации комикса..."
-                                  comicErrorMessage = null
-                                  viewModel.generateComic(
-                                      chatId = hostChatId,
-                                      characterId = charId,
-                                      chapterTitle = chapterTitle,
-                                      style = style,
-                                      chapterSummaryText = chapterSummaryText,
-                                      panelCount = panelCount,
-                                      selectedImageProfileId = selectedProviderId,
-                                      civitaiModelAir = civitaiModelAir,
-                                      customPrompt = customPrompt,
-                                      negativePrompt = negativePrompt,
-                                      onProgress = { status ->
-                                          comicProgressStatus = status
-                                      },
-                                      onComplete = { comic ->
-                                          isGeneratingComic = false
-                                          activeComicToView = comic
-                                          Toast.makeText(this@MainActivity, "Комикс «${comic.title}» готов!", Toast.LENGTH_SHORT).show()
-                                      },
-                                      onError = { err ->
-                                          isGeneratingComic = false
-                                          comicErrorMessage = err
-                                      }
-                                  )
-                              },
-                              onOpenComicsGallery = {
-                                  showComicsGallery = true
                               },
                               onGeneratePhoto = { prompt, includeAppearance, style, resolution, profileId, engineMode ->
                                   if (hostChatId > 0L) {
@@ -2098,7 +2017,8 @@ open class MainActivity : ComponentActivity() {
                           }
                       }
 
-                      if (isOnMainHub && userSettings.yearWrap2026Watched && !isYearWrapReplayOpen) {
+                      val showYearWrapButton = isOnMainHub && tabController.activeTarget == 0
+                      if (showYearWrapButton && userSettings.yearWrap2026Watched && !isYearWrapReplayOpen) {
                           com.example.ui.components.YearWrapReplayButton(
                               appLanguage = userSettings.appLanguage,
                               onClick = {
@@ -2143,19 +2063,39 @@ open class MainActivity : ComponentActivity() {
                           )
                       }
 
-                      // STARTUP PRELOADER OVERLAY: Keeps all tabs and chat shells hidden underneath while warming them up
-                      AnimatedVisibility(
-                          visible = !isBubbleMode && isLoading,
-                          enter = EnterTransition.None,
-                          exit = fadeOut(tween(220)),
-                          modifier = Modifier
-                              .fillMaxSize()
-                              .zIndex(100f)
-                      ) {
-                          SplashScreen(
-                              progress = startupProgress,
-                              statusText = startupStatusText
-                          )
+                      // STARTUP PRELOADER OVERLAY: UNTITLED AI splash with staged text fade -> background fade
+                      var keepSplashVisible by remember { mutableStateOf(!isBubbleMode && isLoading) }
+                      var splashTextVisible by remember { mutableStateOf(!isBubbleMode && isLoading) }
+                      var splashBgVisible by remember { mutableStateOf(!isBubbleMode && isLoading) }
+
+                      LaunchedEffect(isLoading, isBubbleMode) {
+                          if (!isBubbleMode && isLoading) {
+                              keepSplashVisible = true
+                              splashTextVisible = true
+                              splashBgVisible = true
+                          } else if (keepSplashVisible) {
+                              splashTextVisible = false
+                              kotlinx.coroutines.delay(140)
+                              splashBgVisible = false
+                              kotlinx.coroutines.delay(440)
+                              keepSplashVisible = false
+                          }
+                      }
+
+                      if (!isBubbleMode && keepSplashVisible) {
+                          Box(
+                              modifier = Modifier
+                                  .fillMaxSize()
+                                  .zIndex(100f)
+                          ) {
+                              SplashScreen(
+                                  progress = startupProgress,
+                                  isLiquidGlass = userSettings.liquidGlassEnabled,
+                                  isEn = userSettings.appLanguage.equals("en", ignoreCase = true),
+                                  textVisible = splashTextVisible,
+                                  bgVisible = splashBgVisible
+                              )
+                          }
                       }
                     }
                         }
@@ -2202,19 +2142,51 @@ open class MainActivity : ComponentActivity() {
 @Composable
 fun SplashScreen(
     progress: Float = 0.1f,
-    statusText: String = "Загрузка локальной базы данных Untitled..."
+    isLiquidGlass: Boolean = false,
+    isEn: Boolean = false,
+    textVisible: Boolean = true,
+    bgVisible: Boolean = true
 ) {
-    val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = progress.coerceIn(0.02f, 1f),
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "splash_progress"
+    val cs = MaterialTheme.colorScheme
+    val isLight = cs.background.luminance() > 0.5f
+    val rawPrimary = cs.primary
+    val accentColor = if (isLight && rawPrimary.luminance() > 0.34f) {
+        androidx.compose.ui.graphics.lerp(rawPrimary, Color(0xFF09090B), 0.55f)
+    } else {
+        rawPrimary
+    }
+    val subtitleColor = if (isLight) Color(0xFF4B5563) else Color(0xFF9CA3AF)
+
+    val textAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (textVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "splash_text_alpha"
     )
-    val percentInt = (animatedProgress * 100f).roundToInt().coerceIn(1, 100)
+    val bgAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (bgVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "splash_bg_alpha"
+    )
+
+    val statusLine = remember(progress, isLiquidGlass, isEn) {
+        when {
+            progress < 0.35f -> if (isEn) "waking up local database" else "будим базу данных"
+            progress < 0.60f -> if (isEn) "fetching characters & boxes" else "подтягиваем персонажей и боксы"
+            progress < 0.78f -> if (isEn) "loading screens" else "загружаем экраны"
+            progress < 0.92f -> if (isLiquidGlass) {
+                if (isEn) "melting the glass" else "плавим стекло"
+            } else {
+                if (isEn) "polishing interface" else "наводим лоск"
+            }
+            else -> if (isEn) "almost ready" else "почти готово"
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .graphicsLayer { alpha = bgAlpha }
+            .background(cs.background)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -2222,71 +2194,59 @@ fun SplashScreen(
             ),
         contentAlignment = Alignment.Center
     ) {
+        // Subtle atmospheric glow in theme accent
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = if (isLight) 0.10f else 0.15f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+
+        val isWinterHatSeason = remember {
+            val cal = java.util.Calendar.getInstance()
+            val month = cal.get(java.util.Calendar.MONTH)
+            val day = cal.get(java.util.Calendar.DAY_OF_MONTH)
+            month == java.util.Calendar.DECEMBER ||
+                month == java.util.Calendar.JANUARY ||
+                (month == java.util.Calendar.FEBRUARY && day == 1)
+        }
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
-                .widthIn(max = 360.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 28.dp, vertical = 24.dp)
+                .graphicsLayer { alpha = textAlpha }
+                .padding(horizontal = 32.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(96.dp),
-                tonalElevation = 8.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(22.dp))
-            Text(
-                text = "Загрузка Untitled",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(
+                    id = if (isWinterHatSeason) R.drawable.untitled_logo_winter else R.drawable.untitled_logo_default
+                ),
+                contentDescription = "UNTITLED AI",
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth(0.76f)
+                    .heightIn(max = 140.dp)
             )
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                minLines = 2
-            )
-            Spacer(modifier = Modifier.height(22.dp))
-            LinearProgressIndicator(
-                progress = { animatedProgress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(999.dp)),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            androidx.compose.animation.AnimatedContent(
+                targetState = statusLine,
+                transitionSpec = {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(150))
+                },
+                label = "splash_status_line"
+            ) { line ->
                 Text(
-                    text = "Предзагрузка экранов и кэша",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                )
-                Text(
-                    text = "$percentInt%",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    text = line,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    color = subtitleColor,
+                    textAlign = TextAlign.Center
                 )
             }
         }

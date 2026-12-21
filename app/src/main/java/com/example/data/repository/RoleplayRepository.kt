@@ -17,7 +17,6 @@ class RoleplayRepository(private val db: AppDatabase) {
     val allPersonas: Flow<List<UserPersonaEntity>> = db.userPersonaDao().getAllPersonas()
     val activePersonaFlow: Flow<UserPersonaEntity?> = db.userPersonaDao().getActivePersonaFlow()
     val allStories: Flow<List<StoryEntity>> = db.storyDao().getAllStories()
-    val allComics: Flow<List<ComicEntity>> = db.comicDao().getAllComics()
     val allRelationships: Flow<List<RelationshipTableEntity>> = db.relationshipDao().getAllRelationshipTablesFlow()
     val allLorebooks: Flow<List<LorebookEntity>> = db.lorebookDao().getAllLorebooks()
     val allLorebookEntries: Flow<List<LorebookEntryEntity>> = db.lorebookDao().getAllEntries()
@@ -281,19 +280,6 @@ class RoleplayRepository(private val db: AppDatabase) {
     suspend fun deleteStory(story: StoryEntity) = db.storyDao().deleteStory(story)
     suspend fun setStoryPinned(id: Long, isPinned: Boolean) = db.storyDao().setStoryPinned(id, isPinned)
     suspend fun setStoryArchived(id: Long, isArchived: Boolean) = db.storyDao().setStoryArchived(id, isArchived)
-
-    // Comics
-    fun getComicsForChat(chatId: Long): Flow<List<ComicEntity>> = db.comicDao().getComicsForChat(chatId)
-    suspend fun getComicById(id: Long): ComicEntity? = db.comicDao().getComicById(id)
-    suspend fun saveComic(comic: ComicEntity): Long {
-        return if (comic.id == 0L) {
-            db.comicDao().insertComic(comic)
-        } else {
-            db.comicDao().updateComic(comic)
-            comic.id
-        }
-    }
-    suspend fun deleteComic(comic: ComicEntity) = db.comicDao().deleteComic(comic)
 
     fun getChatFlow(chatId: Long): Flow<ChatEntity?> = db.chatDao().getChatFlow(chatId)
     suspend fun getChatById(chatId: Long): ChatEntity? = db.chatDao().getChatById(chatId)

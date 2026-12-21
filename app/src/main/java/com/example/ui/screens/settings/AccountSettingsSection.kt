@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,10 +23,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
@@ -155,17 +161,25 @@ fun AccountSettingsSection(
         }
     }
 
+    val cs = MaterialTheme.colorScheme
+    val isLight = cs.background.luminance() > 0.5f
+    val cardBg = if (isLight) Color.White else cs.surface
+    val hairlineBorder = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.09f)
+    val primaryLabel = if (isLight) Color(0xFF111827) else cs.onBackground
+    val secondaryLabel = if (isLight) Color(0xFF4B5563) else Color(0xFF9CA3AF)
+    val rawPrimary = cs.primary
+    val accentFill = if (isLight && rawPrimary.luminance() > 0.38f) lerp(rawPrimary, Color(0xFF18181B), 0.54f) else rawPrimary
+    val onAccentFill = if (accentFill.luminance() > 0.42f) Color(0xFF09090B) else Color.White
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Profile Card
-        Card(
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-            )
+            shape = RoundedCornerShape(14.dp),
+            color = cardBg
         ) {
             Row(
                 modifier = Modifier
@@ -406,10 +420,12 @@ fun AccountSettingsSection(
                     }
                 },
                 enabled = !isBusy,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = accentFill, contentColor = onAccentFill),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (isBusy) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = onAccentFill)
                 } else {
                     Icon(Icons.Default.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
@@ -429,20 +445,24 @@ fun AccountSettingsSection(
 
             OutlinedButton(
                 onClick = { showEditNameDialog = true },
+                shape = CircleShape,
+                border = BorderStroke(1.dp, hairlineBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (isEn) "Change local name" else "Изменить локальное имя")
+                Text(if (isEn) "Change local name" else "Изменить локальное имя", color = primaryLabel)
             }
         } else {
             Button(
                 onClick = { triggerDriveSync(settings) },
                 enabled = !isBusy,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = accentFill, contentColor = onAccentFill),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (isBusy) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = onAccentFill)
                 } else {
                     Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
@@ -450,43 +470,51 @@ fun AccountSettingsSection(
                 Text(if (isEn) "Sync with Google Drive" else "Синхронизировать с Google Диском")
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = cardBg,
+                border = BorderStroke(1.dp, hairlineBorder),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isEn) "Auto-sync" else "Автосинхронизация",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = if (isEn) "Sync with Drive appDataFolder on sign in" else "Синхронизировать скрытую папку Диска при входе",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isEn) "Auto-sync" else "Автосинхронизация",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = primaryLabel
+                        )
+                        Text(
+                            text = if (isEn) "Sync with Drive appDataFolder on sign in" else "Синхронизировать скрытую папку Диска при входе",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = secondaryLabel
+                        )
+                    }
+                    Switch(
+                        checked = settings.accountAutoSyncEnabled,
+                        onCheckedChange = { checked ->
+                            onUpdateSettings(settings.copy(accountAutoSyncEnabled = checked))
+                        }
                     )
                 }
-                Switch(
-                    checked = settings.accountAutoSyncEnabled,
-                    onCheckedChange = { checked ->
-                        onUpdateSettings(settings.copy(accountAutoSyncEnabled = checked))
-                    }
-                )
             }
 
             OutlinedButton(
                 onClick = { showEditNameDialog = true },
                 enabled = !isBusy,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, hairlineBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (isEn) "Change display name" else "Изменить имя")
+                Text(if (isEn) "Change display name" else "Изменить имя", color = primaryLabel)
             }
 
             OutlinedButton(
@@ -498,16 +526,19 @@ fun AccountSettingsSection(
                     }
                 },
                 enabled = !isBusy,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, hairlineBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (isEn) "Sign out" else "Выйти из аккаунта")
+                Text(if (isEn) "Sign out" else "Выйти из аккаунта", color = primaryLabel)
             }
 
             Button(
                 onClick = { showDeleteConfirmDialog = true },
                 enabled = !isBusy,
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -523,87 +554,147 @@ fun AccountSettingsSection(
 
     if (showEditNameDialog) {
         var newName by remember { mutableStateOf(settings.accountDisplayName) }
-        AlertDialog(
+        Dialog(
             onDismissRequest = { if (!isBusy) showEditNameDialog = false },
-            title = { Text(if (isEn) "Display name" else "Имя профиля") },
-            text = {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    label = { Text(if (isEn) "Name" else "Имя") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    enabled = !isBusy && newName.isNotBlank(),
-                    onClick = {
-                        scope.launch {
-                            isBusy = true
-                            val res = AccountRepository.updateDisplayName(context, newName, onUpdateSettings, settings)
-                            isBusy = false
-                            res.onSuccess {
-                                showEditNameDialog = false
-                            }.onFailure {
-                                Toast.makeText(context, it.message ?: "Error", Toast.LENGTH_SHORT).show()
-                            }
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = cardBg,
+                border = BorderStroke(1.dp, hairlineBorder),
+                modifier = Modifier
+                    .fillMaxWidth(0.90f)
+                    .widthIn(max = 420.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = if (isEn) "Display name" else "Имя профиля",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = primaryLabel
+                    )
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text(if (isEn) "Name" else "Имя") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            enabled = !isBusy,
+                            onClick = { showEditNameDialog = false },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, hairlineBorder),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEn) "Cancel" else "Отмена", color = primaryLabel)
+                        }
+                        Button(
+                            enabled = !isBusy && newName.isNotBlank(),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = accentFill, contentColor = onAccentFill),
+                            onClick = {
+                                scope.launch {
+                                    isBusy = true
+                                    val res = AccountRepository.updateDisplayName(context, newName, onUpdateSettings, settings)
+                                    isBusy = false
+                                    res.onSuccess {
+                                        showEditNameDialog = false
+                                    }.onFailure {
+                                        Toast.makeText(context, it.message ?: "Error", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEn) "Save" else "Сохранить", fontWeight = FontWeight.SemiBold)
                         }
                     }
-                ) {
-                    Text(if (isEn) "Save" else "Сохранить")
-                }
-            },
-            dismissButton = {
-                TextButton(enabled = !isBusy, onClick = { showEditNameDialog = false }) {
-                    Text(if (isEn) "Cancel" else "Отмена")
                 }
             }
-        )
+        }
     }
 
     if (showDeleteConfirmDialog) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { if (!isBusy) showDeleteConfirmDialog = false },
-            title = { Text(if (isEn) "Delete account?" else "Удалить аккаунт?") },
-            text = {
-                Text(
-                    if (isEn) {
-                        "This will delete your sync file in Google Drive appDataFolder, Firebase account, and local profile data. Local chats and characters remain."
-                    } else {
-                        "Файл синхронизации в скрытой папке Google Диска, аккаунт Firebase и локальные данные профиля будут удалены. Локальные чаты и персонажи останутся."
-                    }
-                )
-            },
-            confirmButton = {
-                Button(
-                    enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    onClick = {
-                        val activity = context as? Activity ?: return@Button
-                        scope.launch {
-                            isBusy = true
-                            val res = AccountRepository.deleteAccount(activity, onUpdateSettings, settings)
-                            isBusy = false
-                            res.onSuccess {
-                                showDeleteConfirmDialog = false
-                            }.onFailure {
-                                Toast.makeText(context, it.message ?: "Error", Toast.LENGTH_LONG).show()
-                            }
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = cardBg,
+                border = BorderStroke(1.dp, hairlineBorder),
+                modifier = Modifier
+                    .fillMaxWidth(0.90f)
+                    .widthIn(max = 420.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = if (isEn) "Delete account?" else "Удалить аккаунт?",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = primaryLabel
+                    )
+                    Text(
+                        text = if (isEn) {
+                            "This will delete your sync file in Google Drive appDataFolder, Firebase account, and local profile data. Local chats and characters remain."
+                        } else {
+                            "Файл синхронизации в скрытой папке Google Диска, аккаунт Firebase и локальные данные профиля будут удалены. Локальные чаты и персонажи останутся."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondaryLabel
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            enabled = !isBusy,
+                            onClick = { showDeleteConfirmDialog = false },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, hairlineBorder),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEn) "Cancel" else "Отмена", color = primaryLabel)
+                        }
+                        Button(
+                            enabled = !isBusy,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
+                            onClick = {
+                                val activity = context as? Activity ?: return@Button
+                                scope.launch {
+                                    isBusy = true
+                                    val res = AccountRepository.deleteAccount(activity, onUpdateSettings, settings)
+                                    isBusy = false
+                                    res.onSuccess {
+                                        showDeleteConfirmDialog = false
+                                    }.onFailure {
+                                        Toast.makeText(context, it.message ?: "Error", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEn) "Delete" else "Удалить", fontWeight = FontWeight.SemiBold)
                         }
                     }
-                ) {
-                    Text(if (isEn) "Delete" else "Удалить")
-                }
-            },
-            dismissButton = {
-                TextButton(enabled = !isBusy, onClick = { showDeleteConfirmDialog = false }) {
-                    Text(if (isEn) "Cancel" else "Отмена")
                 }
             }
-        )
+        }
     }
 }

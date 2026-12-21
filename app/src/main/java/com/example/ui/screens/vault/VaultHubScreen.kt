@@ -622,17 +622,43 @@ fun VaultHubScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            .padding(horizontal = 14.dp, vertical = 13.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PersonAddAlt1,
-                                            contentDescription = null,
-                                            tint = accentTextColor,
-                                            modifier = Modifier.size(23.dp)
-                                        )
+                                        val scallopedShape = remember {
+                                            androidx.compose.foundation.shape.GenericShape { size, _ ->
+                                                val cx = size.width / 2f
+                                                val cy = size.height / 2f
+                                                val outerR = minOf(cx, cy)
+                                                val innerR = outerR * 0.84f
+                                                val lobes = 12
+                                                val steps = lobes * 8
+                                                for (i in 0..steps) {
+                                                    val angle = (i.toDouble() / steps) * 2.0 * kotlin.math.PI
+                                                    val r = innerR + (outerR - innerR) * (0.5 + 0.5 * kotlin.math.cos(lobes * angle)).toFloat()
+                                                    val x = cx + r * kotlin.math.cos(angle).toFloat()
+                                                    val y = cy + r * kotlin.math.sin(angle).toFloat()
+                                                    if (i == 0) moveTo(x, y) else lineTo(x, y)
+                                                }
+                                                close()
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(scallopedShape)
+                                                .background(accentFillColor.copy(alpha = if (isLight) 0.18f else 0.24f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PersonAddAlt1,
+                                                contentDescription = null,
+                                                tint = accentTextColor,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
 
-                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Spacer(modifier = Modifier.width(12.dp))
 
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
@@ -1251,18 +1277,13 @@ fun VaultHubScreen(
                 }
             }
 
-            // Floating iOS-style Navigation Header with subtle scroll-edge fade + Liquid Glass action circles
+            // Floating iOS-style Navigation Header with smooth fade-to-transparent backdrop
             val edgeFadeBrush = remember(screenBg, isLiquidGlass) {
                 Brush.verticalGradient(
-                    colors = if (isLiquidGlass) {
-                        listOf(
-                            screenBg.copy(alpha = 0.88f),
-                            screenBg.copy(alpha = 0.62f),
-                            Color.Transparent
-                        )
-                    } else {
-                        listOf(screenBg, screenBg.copy(alpha = 0.94f), Color.Transparent)
-                    }
+                    0.00f to screenBg,
+                    0.64f to screenBg.copy(alpha = if (isLiquidGlass) 0.94f else 0.97f),
+                    0.86f to screenBg.copy(alpha = if (isLiquidGlass) 0.72f else 0.80f),
+                    1.00f to Color.Transparent
                 )
             }
 
@@ -2348,21 +2369,36 @@ fun VaultChatsTab(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
+                                            val relPercent = latestRel?.trustScore ?: char.getEffectiveInitialRelPercent()
+                                            val relTint = when {
+                                                relPercent >= 50 -> if (isLight) Color(0xFFE11D48) else Color(0xFFFDA4AF)
+                                                relPercent > 0 -> if (isLight) Color(0xFF059669) else Color(0xFF6EE7B7)
+                                                relPercent < 0 -> if (isLight) Color(0xFFDC2626) else Color(0xFFFCA5A5)
+                                                else -> null
+                                            }
                                             Surface(
                                                 shape = CircleShape,
-                                                color = if (isLight) {
+                                                color = if (relTint != null) {
+                                                    relTint.copy(alpha = if (isLight) 0.14f else 0.18f)
+                                                } else if (isLight) {
                                                     Color.Black.copy(alpha = 0.07f)
                                                 } else {
                                                     Color.White.copy(alpha = 0.12f)
                                                 },
                                                 border = BorderStroke(
                                                     0.5.dp,
-                                                    if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
+                                                    if (relTint != null) {
+                                                        relTint.copy(alpha = 0.32f)
+                                                    } else if (isLight) {
+                                                        Color.Black.copy(alpha = 0.08f)
+                                                    } else {
+                                                        Color.White.copy(alpha = 0.14f)
+                                                    }
                                                 )
                                             ) {
                                                 Text(
                                                     text = relText,
-                                                    color = if (isLight) primaryLabel.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.90f),
+                                                    color = relTint ?: if (isLight) primaryLabel.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.90f),
                                                     fontSize = 10.5.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     maxLines = 1,

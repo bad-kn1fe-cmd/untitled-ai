@@ -166,6 +166,10 @@ object CharacterSerializer {
         data.put("avatar_frame_base64", frameValue)
 
         data.put("by", character.author.ifBlank { "UntitledAI" })
+        data.put("use_custom_system_prompt", character.useCustomSystemPrompt)
+        if (character.customSystemPrompt.isNotBlank()) {
+            data.put("custom_system_prompt", character.customSystemPrompt)
+        }
 
         root.put("data", data)
         return root
@@ -347,7 +351,9 @@ object CharacterSerializer {
                         if (b is JSONObject) b.toString() else b.toString()
                     }
                     else -> data.optString("relationship_board_json", "")
-                }
+                },
+                useCustomSystemPrompt = data.optBoolean("use_custom_system_prompt", false),
+                customSystemPrompt = data.optString("custom_system_prompt", "")
             )
             Result.success(character)
         } catch (e: Exception) {

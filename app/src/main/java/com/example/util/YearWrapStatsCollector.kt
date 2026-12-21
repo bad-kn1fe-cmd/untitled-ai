@@ -131,7 +131,7 @@ object YearWrapStatsCollector {
         }
 
         val totalStories = try { db.storyDao().getStoryCount() } catch (_: Exception) { 0 }
-        val totalComics = try { db.comicDao().getComicCount() } catch (_: Exception) { 0 }
+        val totalComics = 0
 
         // Read chats via cursor/query without collecting a Flow indefinitely
         val chatToChar = HashMap<Long, Long>()

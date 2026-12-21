@@ -19,7 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -29,6 +32,7 @@ import com.example.data.local.entity.AiProviderProfileEntity
 import com.example.data.local.entity.CharacterEntity
 import com.example.data.local.entity.ChatEntity
 import com.example.data.local.entity.MessageEntity
+import com.example.data.local.entity.UserPersonaEntity
 import com.example.data.repository.StoreCatalog
 import com.example.data.repository.StoreRepository
 import com.example.ui.components.LocalLiquidBackdrop
@@ -38,6 +42,10 @@ import com.example.ui.components.TypingIndicator
 import com.example.ui.components.YearWrapPresentationContent
 import com.example.ui.components.YearWrapReplayButton
 import com.example.ui.screens.chat.ChatScreen
+import com.example.ui.screens.personas.UserPersonaScreen
+import com.example.ui.screens.providers.ProviderEditorDialog
+import com.example.ui.screens.providers.ProvidersScreen
+import com.example.ui.screens.settings.AppSettingsScreen
 import com.example.ui.screens.vault.VaultHubScreen
 import com.example.ui.theme.AiRoleplayTheme
 import com.example.ui.viewmodels.MainViewModel
@@ -770,5 +778,286 @@ class VaultHubScreenshotTest {
         repeat(6) { composeTestRule.mainClock.advanceTimeByFrame() }
         composeTestRule.mainClock.advanceTimeBy(350)
         composeTestRule.onRoot().captureRoboImage(filePath = "$baseDir/chat_janitorai_dark.png")
+    }
+
+    private fun renderPersonas(settings: UserSettings, outPath: String) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val catalog = loadRealCatalog(context)
+        val bots = catalog.characters
+        val personas = listOf(
+            UserPersonaEntity(
+                id = 1L,
+                name = "bad_kn1fe",
+                avatarUri = bots.getOrNull(1)?.avatarUri ?: "",
+                age = 21,
+                gender = "Мужской",
+                shortDescription = "Ночной разработчик, любит CachyOS, кофе и ролевые сюжеты без лишнего шума",
+                appearance = "Тёмное худи, наушники",
+                personality = "Спокойный, ироничный",
+                isSelected = true
+            ),
+            UserPersonaEntity(
+                id = 2L,
+                name = "Странник",
+                avatarUri = bots.getOrNull(0)?.avatarUri ?: "",
+                age = 24,
+                gender = "Мужской",
+                shortDescription = "Напарник для научно-фантастических историй и долгих переписок",
+                isSelected = false
+            )
+        )
+        val darkTheme = settings.wallpaperTone == "dark"
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            AiRoleplayTheme(themeMode = if (darkTheme) "graphite" else "light", darkTheme = darkTheme) {
+                val rootBackdrop = rememberLayerBackdrop()
+                CompositionLocalProvider(LocalLiquidBackdrop provides rootBackdrop) {
+                    Box(modifier = Modifier.size(412.dp, 915.dp)) {
+                        Box(modifier = Modifier.fillMaxSize().layerBackdrop(rootBackdrop)) {
+                            UserPersonaScreen(
+                                personas = personas,
+                                activePersona = personas.first(),
+                                onSavePersona = {},
+                                onSelectPersona = {},
+                                onDeletePersona = {},
+                                onBack = {}
+                            )
+                        }
+                        PillNavigationHotbar(
+                            currentRoute = "personas",
+                            onNavigate = {},
+                            showSnowCap = true,
+                            userSettings = settings,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+                }
+            }
+        }
+        repeat(6) { composeTestRule.mainClock.advanceTimeByFrame() }
+        composeTestRule.mainClock.advanceTimeBy(350)
+        composeTestRule.onRoot().captureRoboImage(filePath = outPath)
+    }
+
+    @Test
+    fun renderPersonas_dark() {
+        val baseDir = "/home/bad_kn1fe/.gemini/antigravity/brain/365179b1-02b8-4b5d-a2ff-ba9d29b718e2/scratch"
+        renderPersonas(baseGlassSettings("dark"), "$baseDir/personas_dark.png")
+    }
+
+    @Test
+    fun renderPersonas_light() {
+        val baseDir = "/home/bad_kn1fe/.gemini/antigravity/brain/365179b1-02b8-4b5d-a2ff-ba9d29b718e2/scratch"
+        renderPersonas(baseGlassSettings("light"), "$baseDir/personas_light.png")
+    }
+
+    private fun renderProviders(settings: UserSettings, outPath: String) {
+        val profiles = listOf(
+            AiProviderProfileEntity(
+                id = 1L,
+                name = "Google Gemini",
+                providerType = "GEMINI",
+                baseUrl = "https://generativelanguage.googleapis.com",
+                apiKey = "AIzaSyMockKey123456",
+                model = "gemini-3.5-flash-lite",
+                isDefaultText = true
+            ),
+            AiProviderProfileEntity(
+                id = 2L,
+                name = "OpenRouter",
+                providerType = "OPENROUTER",
+                baseUrl = "https://openrouter.ai/api/v1",
+                apiKey = "sk-or-mock-key",
+                model = "google/gemma-4-26b-a4b-it:free",
+                isDefaultText = false
+            ),
+            AiProviderProfileEntity(
+                id = 3L,
+                name = "Civitai (Pony V6)",
+                providerType = "CIVITAI",
+                baseUrl = "https://orchestration.civitai.com/v2/consumer",
+                apiKey = "",
+                model = "urn:air:sdxl:checkpoint:civitai:257201@290640",
+                isImageProvider = true,
+                isDefaultImage = true
+            )
+        )
+        val darkTheme = settings.wallpaperTone == "dark"
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            AiRoleplayTheme(themeMode = if (darkTheme) "graphite" else "light", darkTheme = darkTheme) {
+                val rootBackdrop = rememberLayerBackdrop()
+                CompositionLocalProvider(LocalLiquidBackdrop provides rootBackdrop) {
+                    Box(modifier = Modifier.size(412.dp, 915.dp)) {
+                        Box(modifier = Modifier.fillMaxSize().layerBackdrop(rootBackdrop)) {
+                            ProvidersScreen(
+                                profiles = profiles,
+                                onSaveProfile = {},
+                                onDeleteProfile = {},
+                                onSetDefaultText = {},
+                                onSetDefaultImage = {},
+                                onTestConnection = { Result.success("ok") },
+                                onFetchOpenRouterModels = { Result.success(emptyList()) },
+                                onSearchCivitaiModels = { _, _ -> Result.success(emptyList()) },
+                                onBack = {}
+                            )
+                        }
+                        PillNavigationHotbar(
+                            currentRoute = "providers",
+                            onNavigate = {},
+                            showSnowCap = true,
+                            userSettings = settings,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+                }
+            }
+        }
+        repeat(6) { composeTestRule.mainClock.advanceTimeByFrame() }
+        composeTestRule.mainClock.advanceTimeBy(350)
+        composeTestRule.onRoot().captureRoboImage(filePath = outPath)
+    }
+
+    @Test
+    fun renderProviders_dark() {
+        val baseDir = "/home/bad_kn1fe/.gemini/antigravity/brain/365179b1-02b8-4b5d-a2ff-ba9d29b718e2/scratch"
+        renderProviders(baseGlassSettings("dark"), "$baseDir/providers_dark.png")
+    }
+
+    @Test
+    fun renderProviders_light() {
+        val baseDir = "/home/bad_kn1fe/.gemini/antigravity/brain/365179b1-02b8-4b5d-a2ff-ba9d29b718e2/scratch"
+        renderProviders(baseGlassSettings("light"), "$baseDir/providers_light.png")
+    }
+
+    private fun renderSettings(settings: UserSettings, outPath: String, clickLabel: String? = null) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val catalog = loadRealCatalog(context)
+        val persona = UserPersonaEntity(
+            id = 1L,
+            name = "bad_kn1fe",
+            avatarUri = catalog.characters.getOrNull(1)?.avatarUri ?: "",
+            age = 21,
+            gender = "Мужской",
+            shortDescription = "Ночной разработчик, CachyOS",
+            isSelected = true
+        )
+        val darkTheme = settings.wallpaperTone == "dark"
+        val hubSettings = settings.copy(uiVariant = "vault_hub")
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            AiRoleplayTheme(themeMode = if (darkTheme) "graphite" else "light", darkTheme = darkTheme) {
+                val rootBackdrop = rememberLayerBackdrop()
+                CompositionLocalProvider(LocalLiquidBackdrop provides rootBackdrop) {
+                    Box(modifier = Modifier.size(412.dp, 915.dp)) {
+                        Box(modifier = Modifier.fillMaxSize().layerBackdrop(rootBackdrop)) {
+                            AppSettingsScreen(
+                                settings = hubSettings,
+                                onUpdateSettings = {},
+                                onOpenBackup = {},
+                                onOpenProviders = {},
+                                activePersona = persona,
+                                onBack = {}
+                            )
+                        }
+                        PillNavigationHotbar(
+                            currentRoute = "settings",
+                            onNavigate = {},
+                            showSnowCap = true,
+                            userSettings = hubSettings,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+                }
+            }
+        }
+        repeat(6) { composeTestRule.mainClock.advanceTimeByFrame() }
+        if (clickLabel != null) {
+            composeTestRule.onAllNodesWithText(clickLabel).onFirst().performClick()
+            repeat(6) { composeTestRule.mainClock.advanceTimeByFrame() }
+        }
+        composeTestRule.mainClock.advanceTimeBy(350)
+        composeTestRule.onRoot().captureRoboImage(filePath = outPath)
+    }
+
+    @Test
+    fun renderSettings_dark() {
+        val baseDir = "/home/bad_kn1fe/.gemini/antigravity/brain/365179b1-02b8-4b5d-a2ff-ba9d29b718e2/scratch"
+        renderSettings(baseGlassSettings("dark"), "$baseDir/settings_dark.png")
+    }
+
+    @Test
+    fun renderSettings_light() {
+        val baseDir = "/home/bad_kn1fe/.gemini/antigravity/brain/365179b1-02b8-4b5d-a2ff-ba9d29b718e2/scratch"
+        renderSettings(baseGlassSettings("light"), "$baseDir/settings_light.png")
+    }
+
+    @Test
+    fun renderSettingsInner_data() {
+        val baseDir = "/home/bad_kn1fe/.gemini/antigravity/brain/365179b1-02b8-4b5d-a2ff-ba9d29b718e2/scratch"
+        renderSettings(baseGlassSettings("dark"), "$baseDir/settings_inner_data.png", clickLabel = "Данные")
+    }
+
+    @Test
+    fun renderSettingsInner_appearance() {
+        val baseDir = "/home/bad_kn1fe/.gemini/antigravity/brain/365179b1-02b8-4b5d-a2ff-ba9d29b718e2/scratch"
+        renderSettings(baseGlassSettings("dark"), "$baseDir/settings_inner_appearance.png", clickLabel = "Оформление")
+    }
+
+    @Test
+    fun renderSettingsInner_chats() {
+        val baseDir = "/home/bad_kn1fe/.gemini/antigravity/brain/365179b1-02b8-4b5d-a2ff-ba9d29b718e2/scratch"
+        renderSettings(baseGlassSettings("dark"), "$baseDir/settings_inner_chats.png", clickLabel = "Чаты")
+    }
+
+    @Test
+    fun renderSettingsInner_glassDialog() {
+        val baseDir = "/home/bad_kn1fe/.gemini/antigravity/brain/365179b1-02b8-4b5d-a2ff-ba9d29b718e2/scratch"
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val catalog = loadRealCatalog(context)
+        val persona = UserPersonaEntity(
+            id = 1L,
+            name = "bad_kn1fe",
+            avatarUri = catalog.characters.getOrNull(1)?.avatarUri ?: "",
+            age = 21,
+            gender = "Мужской",
+            shortDescription = "Ночной разработчик, CachyOS",
+            isSelected = true
+        )
+        val hubSettings = baseGlassSettings("dark").copy(uiVariant = "vault_hub")
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            AiRoleplayTheme(themeMode = "graphite", darkTheme = true) {
+                val rootBackdrop = rememberLayerBackdrop()
+                CompositionLocalProvider(LocalLiquidBackdrop provides rootBackdrop) {
+                    Box(modifier = Modifier.size(412.dp, 915.dp)) {
+                        Box(modifier = Modifier.fillMaxSize().layerBackdrop(rootBackdrop)) {
+                            AppSettingsScreen(
+                                settings = hubSettings,
+                                onUpdateSettings = {},
+                                onOpenBackup = {},
+                                onOpenProviders = {},
+                                activePersona = persona,
+                                onBack = {}
+                            )
+                        }
+                        PillNavigationHotbar(
+                            currentRoute = "settings",
+                            onNavigate = {},
+                            showSnowCap = true,
+                            userSettings = hubSettings,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+                }
+            }
+        }
+        repeat(6) { composeTestRule.mainClock.advanceTimeByFrame() }
+        composeTestRule.onAllNodesWithText("Оформление").onFirst().performClick()
+        repeat(6) { composeTestRule.mainClock.advanceTimeByFrame() }
+        composeTestRule.onAllNodesWithText("HEX").onFirst().performClick()
+        repeat(6) { composeTestRule.mainClock.advanceTimeByFrame() }
+        composeTestRule.mainClock.advanceTimeBy(350)
+        composeTestRule.onRoot().captureRoboImage(filePath = "$baseDir/settings_glass_dialog.png")
     }
 }

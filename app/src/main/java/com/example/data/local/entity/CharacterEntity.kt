@@ -37,7 +37,9 @@ data class CharacterEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val author: String = "UntitledAI",
     val relationshipBoardJson: String = "", // JSON графа Доски отношений (БЕТА)
-    val displayName: String = "" // Оригинальное имя для UI, если внутреннее name получило суффикс (например "Элиот 1")
+    val displayName: String = "", // Оригинальное имя для UI, если внутреннее name получило суффикс (например "Элиот 1")
+    val useCustomSystemPrompt: Boolean = false,
+    val customSystemPrompt: String = ""
 ) {
     val by: String get() = author
     val uiName: String get() = displayName.ifBlank { name }

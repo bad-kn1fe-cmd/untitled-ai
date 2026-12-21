@@ -47,7 +47,9 @@ data class StoreBotItem(
     val customRelationship: String = "",
     val initialRelationshipTitle: String = "",
     val initialRelationshipPercent: Int = -1,
-    val relationshipBoardJson: String = ""
+    val relationshipBoardJson: String = "",
+    val useCustomSystemPrompt: Boolean = false,
+    val customSystemPrompt: String = ""
 ) {
     fun toCharacterEntity(context: Context? = null): CharacterEntity {
         // If avatar is base64, save to local disk to keep SQLite / CursorWindow fast and safe
@@ -133,7 +135,9 @@ data class StoreBotItem(
             initialRelationshipPercent = initialRelationshipPercent,
             communicationFormality = communicationFormality,
             author = author.ifBlank { "UntitledAI" },
-            relationshipBoardJson = relationshipBoardJson
+            relationshipBoardJson = relationshipBoardJson,
+            useCustomSystemPrompt = useCustomSystemPrompt,
+            customSystemPrompt = customSystemPrompt
         )
     }
 
@@ -466,6 +470,8 @@ class StoreRepository(private val context: Context) {
         val customRelationship = dataObj.optString("custom_relationship", "")
         val initialRelationshipTitle = dataObj.optString("initial_relationship_title", "")
         val initialRelationshipPercent = dataObj.optInt("initial_relationship_percent", -1)
+        val useCustomSystemPrompt = dataObj.optBoolean("use_custom_system_prompt", false)
+        val customSystemPrompt = dataObj.optString("custom_system_prompt", "")
         val relationshipBoardJson = when {
             dataObj.has("relationship_board") -> {
                 val b = dataObj.get("relationship_board")
@@ -501,7 +507,9 @@ class StoreRepository(private val context: Context) {
             customRelationship = customRelationship,
             initialRelationshipTitle = initialRelationshipTitle,
             initialRelationshipPercent = initialRelationshipPercent,
-            relationshipBoardJson = relationshipBoardJson
+            relationshipBoardJson = relationshipBoardJson,
+            useCustomSystemPrompt = useCustomSystemPrompt,
+            customSystemPrompt = customSystemPrompt
         )
     }
 

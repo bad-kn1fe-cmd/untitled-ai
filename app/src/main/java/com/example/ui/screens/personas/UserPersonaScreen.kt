@@ -1,12 +1,15 @@
 package com.example.ui.screens.personas
 
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,23 +18,44 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.local.entity.UserPersonaEntity
+import com.example.ui.components.AppAsyncImage
 import com.example.ui.components.AvatarImage
 import com.example.ui.studio.studioElement
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserPersonaScreen(
     personas: List<UserPersonaEntity>,
@@ -46,133 +70,142 @@ fun UserPersonaScreen(
     var isCreatingNew by remember { mutableStateOf(false) }
     val isEn = com.example.util.LocalAppLanguage.current.equals("en", ignoreCase = true)
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.studioElement("personas_top_bar"),
-                title = {
-                    Column {
-                        Text(if (isEn) "User Personas" else "Персоны пользователя", fontWeight = FontWeight.Bold)
-                        Text(
-                            if (isEn) "Profile and appearance of your roleplay identity" else "Профиль и внешность вашего персонажа в диалогах",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = if (isEn) "Back" else "Назад")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    editingPersona = UserPersonaEntity(
-                        name = "",
-                        avatarUri = "drawable://avatar_app_dark",
-                        age = 22,
-                        gender = if (isEn) "Male" else "Мужской",
-                        isSelected = personas.isEmpty()
-                    )
-                    isCreatingNew = true
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = Color.White,
-                shape = CircleShape,
-                modifier = Modifier.studioElement("personas_add_btn")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = if (isEn) "Create Persona" else "Создать персону")
-            }
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            Surface(
+    val colorScheme = MaterialTheme.colorScheme
+    val isLight = colorScheme.background.luminance() > 0.5f
+    val screenBg = if (isLight) Color(0xFFF2F2F7) else colorScheme.background
+    val cardBg = if (isLight) Color.White else colorScheme.surface
+    val hairlineBorder = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.09f)
+    val primaryLabel = if (isLight) Color(0xFF111827) else colorScheme.onBackground
+    val secondaryLabel = if (isLight) Color(0xFF4B5563) else Color(0xFF9CA3AF)
+    val rawPrimary = colorScheme.primary
+    val accentTextColor = if (isLight && rawPrimary.luminance() > 0.34f) {
+        lerp(rawPrimary, Color(0xFF09090B), 0.60f)
+    } else {
+        rawPrimary
+    }
+    val accentFillColor = if (isLight && rawPrimary.luminance() > 0.38f) {
+        lerp(rawPrimary, Color(0xFF18181B), 0.54f)
+    } else {
+        rawPrimary
+    }
+    val onAccentFillColor = if (accentFillColor.luminance() > 0.42f) Color(0xFF09090B) else Color.White
+
+    val density = LocalDensity.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerHeightDp = if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() } else statusBarTop + 60.dp
+
+    val openNewPersonaEditor = {
+        editingPersona = UserPersonaEntity(
+            name = "",
+            avatarUri = "drawable://avatar_app_dark",
+            age = 22,
+            gender = if (isEn) "Male" else "Мужской",
+            isSelected = personas.isEmpty()
+        )
+        isCreatingNew = true
+    }
+
+    Surface(
+        color = screenBg,
+        contentColor = primaryLabel,
+        modifier = modifier.fillMaxSize()
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Subtle atmospheric glow from the top in theme accent
+            Box(
                 modifier = Modifier
-                    .studioElement("personas_filter_chips")
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Badge,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = if (isEn) "A persona establishes your name, appearance, habits, and traits that AI characters perceive in roleplay." else "Персона задает имя, внешность, привычки и характер, которые ИИ-боты видят и учитывают в ролплее.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
+                    .matchParentSize()
+                    .drawWithCache {
+                        val glowBrush = Brush.radialGradient(
+                            colors = listOf(
+                                accentFillColor.copy(alpha = if (isLight) 0.08f else 0.10f),
+                                accentFillColor.copy(alpha = if (isLight) 0.03f else 0.04f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.5f, 0f),
+                            radius = size.width * 1.15f
+                        )
+                        onDrawBehind { drawRect(glowBrush) }
+                    }
+            )
 
             if (personas.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(24.dp),
+                        .padding(top = headerHeightDp, bottom = 100.dp + navBarBottom)
+                        .padding(horizontal = 28.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Face,
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        )
-                        Text(
-                            if (isEn) "No Personas Created" else "Нет созданных персон",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            if (isEn) "Create your persona so bots know how to address you and what you look like." else "Создайте свою персону, чтобы боты знали, как к вам обращаться и как вы выглядите.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(
-                            onClick = {
-                                editingPersona = UserPersonaEntity(
-                                    name = if (isEn) "Traveler" else "Странник",
-                                    avatarUri = "drawable://avatar_app_dark",
-                                    isSelected = true
-                                )
-                                isCreatingNew = true
-                            },
-                            shape = RoundedCornerShape(10.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(accentFillColor.copy(alpha = if (isLight) 0.12f else 0.16f)),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(if (isEn) "Create Persona" else "Создать персону")
+                            Icon(
+                                imageVector = Icons.Outlined.Face,
+                                contentDescription = null,
+                                modifier = Modifier.size(30.dp),
+                                tint = accentTextColor
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (isEn) "No personas yet" else "Пока нет персон",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = primaryLabel
+                        )
+                        Text(
+                            text = if (isEn) "Add your name and style so characters know who they are talking to." else "Добавь имя и пару деталей — персонажи будут учитывать их в диалоге.",
+                            fontSize = 13.5.sp,
+                            color = secondaryLabel,
+                            lineHeight = 19.sp
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            onClick = openNewPersonaEditor,
+                            shape = CircleShape,
+                            color = accentFillColor
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = onAccentFillColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isEn) "Create persona" else "Создать персону",
+                                    color = onAccentFillColor,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = headerHeightDp + 8.dp,
+                        bottom = 128.dp + navBarBottom
+                    ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(personas, key = { it.id }) { persona ->
@@ -180,6 +213,14 @@ fun UserPersonaScreen(
                         UserPersonaCard(
                             persona = persona,
                             isActive = isActive,
+                            isLight = isLight,
+                            cardBg = cardBg,
+                            hairlineBorder = hairlineBorder,
+                            primaryLabel = primaryLabel,
+                            secondaryLabel = secondaryLabel,
+                            accentTextColor = accentTextColor,
+                            accentFillColor = accentFillColor,
+                            onAccentFillColor = onAccentFillColor,
                             onSelect = { onSelectPersona(persona.id) },
                             onEdit = {
                                 editingPersona = persona
@@ -187,6 +228,90 @@ fun UserPersonaScreen(
                             },
                             onDelete = { onDeletePersona(persona) },
                             canDelete = personas.size > 1
+                        )
+                    }
+
+                    item(key = "personas_indie_footer") {
+                        Text(
+                            text = if (isEn) {
+                                "Your persona defines who you are in every story — name, look, and character."
+                            } else {
+                                "Персона — твоё альтер эго: от её имени, внешности и характера строится каждый диалог."
+                            },
+                            color = secondaryLabel.copy(alpha = 0.78f),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            // Floating header matching VaultHub & Chats tabs (measured before statusBarsPadding)
+            val edgeFadeBrush = remember(screenBg) {
+                Brush.verticalGradient(
+                    colors = listOf(screenBg, screenBg.copy(alpha = 0.92f), Color.Transparent)
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .studioElement("personas_top_bar")
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .background(edgeFadeBrush)
+                    .onGloballyPositioned { coords ->
+                        if (coords.size.height > 0 && coords.size.height != headerHeightPx) {
+                            headerHeightPx = coords.size.height
+                        }
+                    }
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = onBack,
+                        shape = CircleShape,
+                        color = cardBg.copy(alpha = if (isLight) 0.90f else 0.86f),
+                        border = BorderStroke(0.75.dp, hairlineBorder),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowBackIosNew,
+                                contentDescription = if (isEn) "Back" else "Назад",
+                                tint = primaryLabel,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (isEn) "Personas" else "Персоны",
+                        color = primaryLabel,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp
+                    )
+                }
+
+                Surface(
+                    onClick = openNewPersonaEditor,
+                    shape = CircleShape,
+                    color = accentFillColor,
+                    modifier = Modifier
+                        .studioElement("personas_add_btn")
+                        .size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = if (isEn) "Create Persona" else "Создать персону",
+                            tint = onAccentFillColor,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 }
@@ -207,10 +332,19 @@ fun UserPersonaScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun UserPersonaCard(
     persona: UserPersonaEntity,
     isActive: Boolean,
+    isLight: Boolean,
+    cardBg: Color,
+    hairlineBorder: Color,
+    primaryLabel: Color,
+    secondaryLabel: Color,
+    accentTextColor: Color,
+    accentFillColor: Color,
+    onAccentFillColor: Color,
     onSelect: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -218,148 +352,279 @@ fun UserPersonaCard(
     modifier: Modifier = Modifier
 ) {
     val isEn = com.example.util.LocalAppLanguage.current.equals("en", ignoreCase = true)
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { onSelect() },
-        color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(
-            if (isActive) 2.dp else 1.dp,
-            if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-        ),
-        shape = RoundedCornerShape(16.dp)
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AvatarImage(
-                    uri = persona.avatarUri,
-                    contentDescription = persona.name,
-                    size = 52.dp
+    var showMenu by remember { mutableStateOf(false) }
+
+    val hasArt = persona.avatarUri.isNotBlank() && !persona.avatarUri.startsWith("drawable://")
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = cardBg,
+            border = BorderStroke(
+                width = if (isActive) 1.dp else 0.5.dp,
+                color = if (isActive) accentFillColor.copy(alpha = 0.55f) else hairlineBorder
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .combinedClickable(
+                    onClick = onSelect,
+                    onLongClick = { showMenu = true }
                 )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+            ) {
+                // Warm atmospheric artwork glow from persona avatar on the left + crisp scrim under text
+                if (hasArt) {
+                    AppAsyncImage(
+                        model = persona.avatarUri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer { alpha = if (isLight) 0.35f else 0.55f }
+                            .then(
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    Modifier.blur(18.dp)
+                                } else Modifier
+                            )
+                    )
+                    val scrim = if (isLight) Color.White else lerp(cardBg, Color.Black, 0.12f)
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    0.00f to scrim.copy(alpha = if (isLight) 0.45f else 0.28f),
+                                    0.32f to scrim.copy(alpha = if (isLight) 0.88f else 0.78f),
+                                    1.00f to scrim.copy(alpha = if (isLight) 0.96f else 0.90f)
+                                )
+                            )
+                    )
+                } else if (isActive) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        accentFillColor.copy(alpha = if (isLight) 0.10f else 0.14f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                }
 
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .border(
+                                width = if (isActive) 2.dp else 1.dp,
+                                color = if (isActive) accentFillColor else hairlineBorder,
+                                shape = CircleShape
+                            )
+                            .padding(2.dp),
+                        contentAlignment = Alignment.Center
                     ) {
+                        AvatarImage(
+                            uri = persona.avatarUri,
+                            contentDescription = persona.name,
+                            size = 50.dp
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = persona.name.ifBlank { if (isEn) "Unnamed" else "Без имени" },
+                                color = primaryLabel,
+                                fontSize = 16.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+
+                            if (isActive) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = accentFillColor
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = onAccentFillColor,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = if (isEn) "Active" else "Активна",
+                                            color = onAccentFillColor,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        val meta = buildList {
+                            add(if (isEn) "${persona.age} y/o" else "${persona.age} лет")
+                            if (persona.gender.isNotBlank()) add(persona.gender)
+                        }.joinToString(" · ")
+
                         Text(
-                            text = persona.name.ifBlank { if (isEn) "Unnamed" else "Без имени" },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            text = meta,
+                            color = accentTextColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
                         )
 
-                        if (isActive) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primary
-                            ) {
-                                Text(
-                                    text = if (isEn) "ACTIVE" else "АКТИВНАЯ",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                        val summary = persona.shortDescription.ifBlank {
+                            listOfNotNull(
+                                persona.appearance.takeIf { it.isNotBlank() },
+                                persona.personality.takeIf { it.isNotBlank() }
+                            ).joinToString(" · ")
+                        }
+                        if (summary.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = summary,
+                                color = secondaryLabel,
+                                fontSize = 13.sp,
+                                lineHeight = 17.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
 
-                    val details = buildList {
-                        add(if (isEn) "${persona.age} y/o" else "${persona.age} лет")
-                        if (persona.gender.isNotBlank()) add(persona.gender)
-                    }.joinToString(" • ")
-
-                    Text(
-                        text = details,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    if (persona.shortDescription.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = persona.shortDescription,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                RadioButton(
-                    selected = isActive,
-                    onClick = onSelect
-                )
-            }
-
-            if (persona.appearance.isNotBlank() || persona.personality.isNotBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-                Spacer(modifier = Modifier.height(8.dp))
-
-                if (persona.appearance.isNotBlank()) {
-                    Text(
-                        text = "${if (isEn) "Appearance" else "Внешность"}: ${persona.appearance}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (persona.personality.isNotBlank()) {
-                    Text(
-                        text = "${if (isEn) "Personality" else "Характер"}: ${persona.personality}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onEdit,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = if (isEn) "Edit" else "Редактировать",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                if (canDelete) {
                     IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.size(36.dp)
+                        onClick = { showMenu = true },
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = if (isEn) "Delete" else "Удалить",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp)
+                            imageVector = Icons.Rounded.MoreHoriz,
+                            contentDescription = if (isEn) "Actions" else "Действия",
+                            tint = secondaryLabel,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
+            }
+        }
+
+        DropdownMenu(
+            expanded = showMenu,
+            onDismissRequest = { showMenu = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = cardBg.copy(alpha = 0.96f),
+            tonalElevation = 0.dp,
+            shadowElevation = 14.dp,
+            border = BorderStroke(0.75.dp, hairlineBorder)
+        ) {
+            if (!isActive) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (isEn) "Set active" else "Сделать активной",
+                            color = primaryLabel,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = accentTextColor,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onSelect()
+                    },
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+            }
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = if (isEn) "Edit" else "Редактировать",
+                        color = primaryLabel,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = null,
+                        tint = secondaryLabel,
+                        modifier = Modifier.size(19.dp)
+                    )
+                },
+                onClick = {
+                    showMenu = false
+                    onEdit()
+                },
+                modifier = Modifier
+                    .padding(horizontal = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+            )
+            if (canDelete) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (isEn) "Delete" else "Удалить",
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onDelete()
+                    },
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
             }
         }
     }
@@ -385,6 +650,11 @@ fun UserPersonaEditorDialog(
     var dislikes by remember { mutableStateOf(persona.dislikes) }
     var isSelected by remember { mutableStateOf(persona.isSelected) }
 
+    val colorScheme = MaterialTheme.colorScheme
+    val isLight = colorScheme.background.luminance() > 0.5f
+    val hairline = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f)
+    val fieldShape = RoundedCornerShape(16.dp)
+
     val context = androidx.compose.ui.platform.LocalContext.current
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -397,8 +667,9 @@ fun UserPersonaEditorDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(26.dp),
+            color = colorScheme.surface,
+            border = BorderStroke(0.75.dp, hairline),
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.9f)
@@ -415,95 +686,107 @@ fun UserPersonaEditorDialog(
                 ) {
                     Text(
                         text = if (isNew) {
-                            if (isEn) "Create Persona" else "Создание персоны"
+                            if (isEn) "New Persona" else "Новая персона"
                         } else {
-                            if (isEn) "Edit Persona" else "Редактирование персоны"
+                            if (isEn) "Edit Persona" else "Редактирование"
                         },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurface
                     )
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = if (isEn) "Close" else "Закрыть")
+                    Surface(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        color = colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = if (isEn) "Close" else "Закрыть",
+                                tint = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Avatar Picker
-                    Text(if (isEn) "Persona Avatar" else "Аватар персоны", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    // Live Identity Header Preview
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = colorScheme.surfaceVariant.copy(alpha = if (isLight) 0.55f else 0.45f),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        AvatarImage(uri = avatarUri, contentDescription = name, size = 64.dp)
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                // Default Dark App Logo
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF14141E))
-                                        .border(
-                                            if (avatarUri == "drawable://avatar_app_dark") 2.dp else 1.dp,
-                                            if (avatarUri == "drawable://avatar_app_dark") MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.4f),
-                                            CircleShape
-                                        )
-                                        .clickable { avatarUri = "drawable://avatar_app_dark" },
-                                    contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.padding(12.dp)
+                        ) {
+                            AvatarImage(uri = avatarUri, contentDescription = name, size = 60.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = name.trim().ifBlank { if (isEn) "Traveler" else "Странник" },
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = buildList {
+                                        add(if (isEn) "$age y/o" else "$age лет")
+                                        if (gender.isNotBlank()) add(gender.trim())
+                                    }.joinToString(" · "),
+                                    fontSize = 12.sp,
+                                    color = colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Surface(
+                                    onClick = { photoPickerLauncher.launch("image/*") },
+                                    shape = CircleShape,
+                                    color = colorScheme.primary.copy(alpha = 0.14f)
                                 ) {
-                                    Text("AI", color = Color(0xFF8E8BFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
-
-                                // Default Light App Logo
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFF3F3FA))
-                                        .border(
-                                            if (avatarUri == "drawable://avatar_app_light") 2.dp else 1.dp,
-                                            if (avatarUri == "drawable://avatar_app_light") MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.4f),
-                                            CircleShape
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.PhotoLibrary,
+                                            contentDescription = null,
+                                            tint = colorScheme.primary,
+                                            modifier = Modifier.size(14.dp)
                                         )
-                                        .clickable { avatarUri = "drawable://avatar_app_light" },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("AI", color = Color(0xFF5350C7), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = if (isEn) "Change photo" else "Выбрать фото",
+                                            color = colorScheme.primary,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
                                 }
-                            }
-
-                            Button(
-                                onClick = { photoPickerLauncher.launch("image/*") },
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (isEn) "Upload Photo" else "Загрузить фото", fontSize = 12.sp)
                             }
                         }
                     }
 
-                    // Name
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text(if (isEn) "Persona Name / Your Name *" else "Имя персоны / Ваше имя *") },
-                        placeholder = { Text(if (isEn) "e.g. Alex, Rain, Nathan" else "Например: Александр, Alex, Рейн") },
+                        label = { Text(if (isEn) "Name" else "Имя") },
+                        placeholder = { Text(if (isEn) "e.g. Alex, Rain" else "Например: Александр, Рейн") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = fieldShape
                     )
 
-                    // Age & Gender
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -514,7 +797,7 @@ fun UserPersonaEditorDialog(
                             label = { Text(if (isEn) "Age" else "Возраст") },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = fieldShape
                         )
 
                         OutlinedTextField(
@@ -524,85 +807,94 @@ fun UserPersonaEditorDialog(
                             placeholder = { Text(if (isEn) "Male/Female" else "Муж/Жен") },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = fieldShape
                         )
                     }
 
-                    // Short Description
                     OutlinedTextField(
                         value = shortDescription,
                         onValueChange = { shortDescription = it },
-                        label = { Text(if (isEn) "Short Description / Role" else "Краткое описание / Профессия / Роль") },
-                        placeholder = { Text(if (isEn) "e.g. Architecture student, wanderer, companion" else "Например: Студент архитектурного, странник, напарник") },
+                        label = { Text(if (isEn) "Role / Short description" else "Роль / Краткое описание") },
+                        placeholder = { Text(if (isEn) "e.g. Architecture student, wanderer" else "Например: Студент, напарник, странник") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = fieldShape
                     )
 
-                    // Appearance
                     OutlinedTextField(
                         value = appearance,
                         onValueChange = { appearance = it },
                         label = { Text(if (isEn) "Appearance" else "Внешность") },
-                        placeholder = { Text(if (isEn) "Height, build, hair & eye color, clothing style..." else "Рост, телосложение, цвет волос и глаз, стиль одежды...") },
+                        placeholder = { Text(if (isEn) "Height, hair & eye color, clothes..." else "Рост, волосы, глаза, стиль одежды...") },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = fieldShape
                     )
 
-                    // Personality
                     OutlinedTextField(
                         value = personality,
                         onValueChange = { personality = it },
-                        label = { Text(if (isEn) "Personality & Behavior" else "Характер и поведение") },
-                        placeholder = { Text(if (isEn) "Calm, sarcastic, caring, determined..." else "Спокойный, саркастичный, заботливый, упрямый...") },
+                        label = { Text(if (isEn) "Personality" else "Характер") },
+                        placeholder = { Text(if (isEn) "Calm, sarcastic, caring..." else "Спокойный, саркастичный, заботливый...") },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = fieldShape
                     )
 
-                    // Habits
                     OutlinedTextField(
                         value = habits,
                         onValueChange = { habits = it },
-                        label = { Text(if (isEn) "Habits & Quirks" else "Привычки и особенности") },
-                        placeholder = { Text(if (isEn) "Drinks coffee in mornings, spins ring on finger..." else "Пьет кофе по утрам, крутит кольцо на пальце...") },
+                        label = { Text(if (isEn) "Habits & quirks" else "Привычки и детали") },
+                        placeholder = { Text(if (isEn) "Coffee in the morning..." else "Кофе по утрам, крутит кольцо...") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = fieldShape
                     )
 
-                    // Likes & Dislikes
                     OutlinedTextField(
                         value = likes,
                         onValueChange = { likes = it },
-                        label = { Text(if (isEn) "Likes / Preferences" else "Что любит / Предпочтения") },
-                        placeholder = { Text(if (isEn) "Music, rain, walking, books..." else "Музыка, дождь, прогулки, книги...") },
+                        label = { Text(if (isEn) "Likes" else "Что любит") },
+                        placeholder = { Text(if (isEn) "Music, rain, books..." else "Музыка, дождь, книги...") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = fieldShape
                     )
 
                     OutlinedTextField(
                         value = dislikes,
                         onValueChange = { dislikes = it },
-                        label = { Text(if (isEn) "Dislikes / Pet Peeves" else "Что не любит / Раздражает") },
-                        placeholder = { Text(if (isEn) "Hypocrisy, loud noise, cold..." else "Лицемерие, громкие звуки, холод...") },
+                        label = { Text(if (isEn) "Dislikes" else "Что не любит") },
+                        placeholder = { Text(if (isEn) "Loud noise, cold..." else "Шум, холод...") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = fieldShape
                     )
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = colorScheme.surfaceVariant.copy(alpha = if (isLight) 0.45f else 0.35f),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable { isSelected = !isSelected }
-                            .padding(vertical = 4.dp)
                     ) {
-                        Checkbox(checked = isSelected, onCheckedChange = { isSelected = it })
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (isEn) "Make active default persona" else "Сделать активной персоной по умолчанию", style = MaterialTheme.typography.bodyMedium)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = if (isEn) "Set as default persona" else "Использовать по умолчанию",
+                                fontSize = 14.sp,
+                                color = colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = isSelected,
+                                onCheckedChange = { isSelected = it }
+                            )
+                        }
                     }
                 }
 
@@ -614,8 +906,8 @@ fun UserPersonaEditorDialog(
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = CircleShape
                     ) {
                         Text(if (isEn) "Cancel" else "Отмена")
                     }
@@ -638,10 +930,14 @@ fun UserPersonaEditorDialog(
                             )
                             onSave(saved)
                         },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colorScheme.primary,
+                            contentColor = colorScheme.onPrimary
+                        )
                     ) {
-                        Text(if (isEn) "Save" else "Сохранить")
+                        Text(if (isEn) "Save" else "Сохранить", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

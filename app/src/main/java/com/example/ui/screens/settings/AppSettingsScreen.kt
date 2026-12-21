@@ -37,16 +37,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -161,20 +169,20 @@ fun AppSettingsScreen(
         settings.getCustomWallpapersList()
     }
 
-    val novelExtra = if (settings.bubbleStyle == "novel") 1 else 0
     val geminiExtra = if (isGeminiMain) 1 else 0
-    val languageStartIndex = 1
-    val wallpapersStartIndex = 12 + novelExtra
-    val aiModelsStartIndex = 20 + novelExtra
-    val behaviorStartIndex = 27 + novelExtra + geminiExtra
-    val systemStartIndex = 33 + novelExtra + geminiExtra
-    val pluginsStartIndex = 40 + novelExtra + geminiExtra
+    val accountStartIndex = 1
+    val appearanceStartIndex = 3
+    val chatsWallpapersStartIndex = 8
+    val aiProvidersStartIndex = 15
+    val behaviorStartIndex = 18 + geminiExtra
+    val pluginsStartIndex = 24 + geminiExtra
+    val aboutStartIndex = 26 + geminiExtra
 
     val ultraLazyCategoryMode = settings.settingsCategoryIsolationMode
     var selectedCategoryTab by remember { mutableIntStateOf(0) }
     var clickedTabOverride by remember { mutableStateOf<Int?>(null) }
 
-    val activeTabByScroll by remember(ultraLazyCategoryMode, selectedCategoryTab, wallpapersStartIndex, aiModelsStartIndex, behaviorStartIndex, systemStartIndex, pluginsStartIndex) {
+    val activeTabByScroll by remember(ultraLazyCategoryMode, selectedCategoryTab, appearanceStartIndex, chatsWallpapersStartIndex, aiProvidersStartIndex, behaviorStartIndex, pluginsStartIndex, aboutStartIndex) {
         derivedStateOf {
             if (ultraLazyCategoryMode) {
                 selectedCategoryTab
@@ -182,19 +190,18 @@ fun AppSettingsScreen(
                 val firstVisible = listState.firstVisibleItemIndex
                 val canScrollForward = listState.canScrollForward
                 when {
-                    !canScrollForward && firstVisible >= systemStartIndex -> 5
-                    firstVisible >= pluginsStartIndex -> 6
-                    firstVisible >= systemStartIndex -> 5
+                    !canScrollForward && firstVisible >= pluginsStartIndex -> 6
+                    firstVisible >= aboutStartIndex -> 6
+                    firstVisible >= pluginsStartIndex -> 5
                     firstVisible >= behaviorStartIndex -> 4
-                    firstVisible >= aiModelsStartIndex -> 3
-                    firstVisible >= wallpapersStartIndex -> 2
-                    firstVisible >= languageStartIndex -> 1
+                    firstVisible >= aiProvidersStartIndex -> 3
+                    firstVisible >= chatsWallpapersStartIndex -> 2
+                    firstVisible >= appearanceStartIndex -> 1
                     else -> 0
                 }
             }
         }
     }
-
     LaunchedEffect(listState.isScrollInProgress) {
         if (!ultraLazyCategoryMode && listState.isScrollInProgress && clickedTabOverride != null) {
             clickedTabOverride = null
@@ -203,14 +210,13 @@ fun AppSettingsScreen(
 
     val settingsTabs = remember(isEn) {
         listOf(
-            SettingsTabItem(if (isEn) "Appearance" else "Оформление", if (isEn) "Themes & color" else "Темы & цвет", Icons.Default.Palette),
-            SettingsTabItem(if (isEn) "Language" else "Язык", if (isEn) "Localization" else "Локализация", Icons.Default.Language),
-            SettingsTabItem(if (isEn) "Wallpapers" else "Обои", if (isEn) "FX & Backgrounds" else "Фоны & эффект", Icons.Default.Wallpaper),
-            SettingsTabItem(if (isEn) "AI & Models" else "ИИ & Модели", if (isEn) "Providers & API" else "Провайдеры & сеть", Icons.Default.Psychology),
-            SettingsTabItem(if (isEn) "Behavior" else "Поведение", if (isEn) "Chat & tokens" else "Чат & токены", Icons.Default.Forum, badge = "AI"),
-            SettingsTabItem(if (isEn) "System" else "Система", if (isEn) "Backup & system" else "Бэкап & инфо", Icons.Default.SettingsBackupRestore),
-            SettingsTabItem(if (isEn) "Plugins" else "Плагины", if (isEn) "Extensions & Lua" else "Моды & Lua", Icons.Default.Extension),
-            SettingsTabItem(if (isEn) "Account" else "Аккаунт", if (isEn) "Sync & Profile" else "Синк & профиль", Icons.Default.AccountCircle)
+            SettingsTabItem(if (isEn) "Data" else "Данные", if (isEn) "Sync & Backup" else "Синк & бэкап", Icons.Default.CloudQueue),
+            SettingsTabItem(if (isEn) "Appearance" else "Оформление", if (isEn) "Themes & Glass" else "Темы & стекло", Icons.Default.Palette),
+            SettingsTabItem(if (isEn) "Chats" else "Чаты", if (isEn) "Style & Wallpapers" else "Стиль & обои", Icons.Default.Wallpaper),
+            SettingsTabItem(if (isEn) "AI & Providers" else "ИИ и провайдеры", if (isEn) "API & Safety" else "API & NSFW", Icons.Default.Psychology),
+            SettingsTabItem(if (isEn) "Behavior" else "Поведение", if (isEn) "Prompt & memory" else "Промпт & память", Icons.Default.Forum, badge = "AI"),
+            SettingsTabItem(if (isEn) "Plugins" else "Плагины", if (isEn) "Mods & Lua" else "Моды & Lua", Icons.Default.Extension),
+            SettingsTabItem(if (isEn) "About" else "О приложении", if (isEn) "Version & Updates" else "Версия & апдейт", Icons.Default.Info)
         )
     }
     val isVaultHub = settings.uiVariant == "vault_hub"
@@ -225,7 +231,12 @@ fun AppSettingsScreen(
     var showDownloadPromptConfirmDialog by remember { mutableStateOf(false) }
     var isDownloadingPrompt by remember { mutableStateOf(false) }
     var showFrameRepositoryDialog by remember { mutableStateOf(false) }
-    var appearanceSubTab by rememberSaveable { mutableStateOf("general") }
+    var showFeaturesDialog by remember { mutableStateOf(false) }
+    var appearanceSubTab by rememberSaveable { mutableStateOf("themes") }
+    if (appearanceSubTab !in listOf("themes", "glass", "elements", "effects")) {
+        appearanceSubTab = "themes"
+    }
+
 
     val customWallpaperPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -287,280 +298,6 @@ fun AppSettingsScreen(
         }
     }
 
-    if (showCustomHexDialog) {
-        var hexInput by remember {
-            mutableStateOf(String.format("#%06X", 0xFFFFFF and settings.accentColorLong.toInt()))
-        }
-        var parseError by remember { mutableStateOf(false) }
-
-        val parsedColor: Color? = remember(hexInput) {
-            try {
-                val clean = hexInput.trim().removePrefix("#")
-                if (clean.length == 6) {
-                    val colorInt = clean.toLong(16)
-                    parseError = false
-                    Color(0xFF000000 or colorInt)
-                } else {
-                    parseError = true
-                    null
-                }
-            } catch (_: Exception) {
-                parseError = true
-                null
-            }
-        }
-
-        AlertDialog(
-            onDismissRequest = { showCustomHexDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Свой HEX цвет", fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Введите произвольный шестнадцатеричный код цвета в формате #RRGGBB:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    
-                    OutlinedTextField(
-                        value = hexInput,
-                        onValueChange = { hexInput = it },
-                        label = { Text("HEX код") },
-                        placeholder = { Text("#7C3AED") },
-                        singleLine = true,
-                        isError = parseError,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Предпросмотр цвета:", style = MaterialTheme.typography.bodyMedium)
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(parsedColor ?: Color.Gray)
-                                .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                        )
-                    }
-
-                    if (parseError) {
-                        Text("Пожалуйста, введите корректный 6-значный HEX (например, #9333EA)", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val clean = hexInput.trim().removePrefix("#")
-                        try {
-                            val colorLong = 0xFF000000L or clean.toLong(16)
-                            onUpdateSettings(settings.copy(accentColorLong = colorLong))
-                            showCustomHexDialog = false
-                        } catch (_: Exception) {}
-                    },
-                    enabled = !parseError && parsedColor != null
-                ) {
-                    Text("Применить")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCustomHexDialog = false }) {
-                    Text("Отмена")
-                }
-            }
-        )
-    }
-
-    if (showDefaultPromptDialog) {
-        val defaultTemplate = remember {
-            com.example.ai.engine.RoleplayPromptBuilder.getDefaultSystemPromptTemplate("{{char}}")
-        }
-
-        AlertDialog(
-            onDismissRequest = { showDefaultPromptDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Default.Terminal,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Стандартный системный промпт", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Этот шаблон используется по умолчанию, когда поле пользовательского промпта пустое. Переменные {{char}} и {{user}} заменяются на имена персонажа и персоны.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 200.dp, max = 380.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    ) {
-                        SelectionContainer {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(12.dp)
-                                    .verticalScroll(rememberScrollState())
-                            ) {
-                                Text(
-                                    text = defaultTemplate,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                        fontSize = 11.5.sp,
-                                        lineHeight = 16.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val clip = ClipData.newPlainText("Default System Prompt", defaultTemplate)
-                            clipboard.setPrimaryClip(clip)
-                            Toast.makeText(context, "Стандартный промпт скопирован", Toast.LENGTH_SHORT).show()
-                        }
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Копировать")
-                    }
-
-                    Button(
-                        onClick = {
-                            onUpdateSettings(settings.copy(customSystemPrompt = defaultTemplate))
-                            showDefaultPromptDialog = false
-                            Toast.makeText(context, "Вставлено как пользовательский промпт", Toast.LENGTH_SHORT).show()
-                        }
-                    ) {
-                        Text("Вставить в поле")
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDefaultPromptDialog = false }) {
-                    Text("Закрыть")
-                }
-            }
-        )
-    }
-
-    if (showDownloadPromptConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showDownloadPromptConfirmDialog = false },
-            icon = {
-                Icon(
-                    Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
-                Text(
-                    "Скачать системный промпт?",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Внимание! Текущий системный промпт будет удален и заменен на актуальный системный промпт из официального репозитория GitHub.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            "Все ваши персональные изменения системного промпта будут перезаписаны!",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                    Text(
-                        "Продолжить загрузку и замену?",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDownloadPromptConfirmDialog = false
-                        isDownloadingPrompt = true
-                        coroutineScope.launch {
-                            val result = com.example.util.SystemPromptManager.fetchRemoteSystemPrompt()
-                            isDownloadingPrompt = false
-                            if (result.isSuccess) {
-                                val remote = result.getOrNull()
-                                if (remote != null && remote.prompt.isNotBlank()) {
-                                    onUpdateSettings(
-                                        settings.copy(
-                                            customSystemPrompt = remote.prompt,
-                                            systemPromptVersion = remote.version,
-                                            downloadedSystemPrompt = remote.prompt,
-                                            isSystemPromptUserModified = false,
-                                            isSystemPromptFirstLaunchDone = true
-                                        )
-                                    )
-                                    Toast.makeText(
-                                        context,
-                                        "Системный промпт (версия ${remote.version}) успешно установлен!",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } else {
-                                    Toast.makeText(context, "Не удалось разобрать системный промпт", Toast.LENGTH_SHORT).show()
-                                }
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    "Ошибка скачивания: ${result.exceptionOrNull()?.localizedMessage ?: "Нет подключения к сети"}",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Скачать и заменить")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDownloadPromptConfirmDialog = false }) {
-                    Text("Отмена")
-                }
-            }
-        )
-    }
-
     if (showFrameRepositoryDialog) {
         UserFrameRepositoryDialog(
             userAvatarUri = "",
@@ -577,301 +314,293 @@ fun AppSettingsScreen(
         )
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.studioElement("settings_top_bar"),
-                title = {
-                    Text(
-                        text = if (isVaultHub && vaultHubSection != null) {
-                            when (vaultHubSection) {
-                                0 -> if (isFemboy) "Оформление и Стиль (uwu)" else if (isEn) "Appearance & Design" else "Оформление и Стиль"
-                                1 -> if (isFemboy) "Язык интерфейса / Ня~" else if (isEn) "Language & Localization" else "Язык интерфейса"
-                                2 -> if (isFemboy) "Обои и видеофончики" else if (isEn) "Wallpapers & Live Video" else "Обои и видеофон"
-                                3 -> if (isFemboy) "ИИ-Няшки и Модельки" else if (isEn) "AI Models & Providers" else "ИИ-Провайдеры и Модели"
-                                4 -> if (isFemboy) "Поведение и мармеладки" else if (isEn) "Behavior & Tokens" else "Поведение и генерация"
-                                5 -> if (isFemboy) "Сохраняшки и Система" else if (isEn) "Backup & System" else "Бэкапы и Система"
-                                6 -> if (isFemboy) "Плагинчики и Расширения" else if (isEn) "Plugins & Extensions" else "Плагины и Расширения"
-                                7 -> if (isEn) "Account" else "Аккаунт"
-                                else -> if (isFemboy) "Настроечки" else if (isEn) "Settings" else "Настройки"
-                            }
-                        } else {
-                            if (isFemboy) "Настроечки приложения (uwu)" else if (isEn) "Application Settings" else "Настройки приложения"
-                        },
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (isVaultHub && vaultHubSection != null) {
-                            vaultHubSection = null
-                        } else {
-                            onBack()
-                        }
-                    }) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = if (isEn) "Back" else "Назад")
+    val cs = MaterialTheme.colorScheme
+    val isLight = cs.background.luminance() > 0.5f
+    val screenBg = if (isLight) Color(0xFFF2F2F7) else cs.background
+    val cardBg = if (isLight) Color.White else cs.surface
+    val elevatedBg = if (isLight) Color(0xFFE5E5EA).copy(alpha = 0.72f) else cs.surfaceVariant.copy(alpha = 0.55f)
+    val hairlineBorder = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.09f)
+    val primaryLabel = if (isLight) Color(0xFF111827) else cs.onBackground
+    val secondaryLabel = if (isLight) Color(0xFF4B5563) else Color(0xFF9CA3AF)
+    val rawPrimary = cs.primary
+    val accentText = if (isLight && rawPrimary.luminance() > 0.34f) lerp(rawPrimary, Color(0xFF09090B), 0.60f) else rawPrimary
+    val accentFill = if (isLight && rawPrimary.luminance() > 0.38f) lerp(rawPrimary, Color(0xFF18181B), 0.54f) else rawPrimary
+    val onAccentFill = if (accentFill.luminance() > 0.42f) Color(0xFF09090B) else Color.White
+
+    val density = LocalDensity.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerHeightDp = if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() } else statusBarTop + 60.dp
+
+    val settingsDialogBackdrop = rememberLayerBackdrop()
+
+    Surface(
+        color = screenBg,
+        contentColor = primaryLabel,
+        modifier = modifier.fillMaxSize()
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(settingsDialogBackdrop)
+            ) {
+            // Subtle atmospheric radial glow in theme accent
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawWithCache {
+                        val glowColor = accentFill.copy(alpha = if (isLight) 0.10f else 0.14f)
+                        val brush = Brush.radialGradient(
+                            colors = listOf(glowColor, Color.Transparent),
+                            center = Offset(size.width * 0.5f, 0f),
+                            radius = size.width * 0.95f
+                        )
+                        onDrawBehind { drawRect(brush) }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
-        }
-    ) { padding ->
+
         if (isVaultHub && vaultHubSection == null) {
-            // NEW UNTITLED HUB SETTINGS LANDING MENU (MATCHING DRAFT SKETCH)
+            // Authentic iOS InsetGrouped Settings Landing
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = headerHeightDp + 10.dp,
+                        bottom = 128.dp + navBarBottom
+                    ),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                // 1. Persona Header Card (Matching top of draft sketch!)
+                // 1. Persona Header Row (iOS Apple ID style: no border, 14dp radius)
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(14.dp),
+                    color = cardBg,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable { onOpenPersonas() }
                 ) {
                     Row(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                val defaultPersonaTitle = if (isFemboy) "Твой Фембойчик" else if (isEn) "Your Persona" else "Ваша персона"
-                                val fallbackPersonaTitle = if (isFemboy) "Главный Фембойчик" else if (isEn) "Main Persona" else "Основная персона"
-                                Text(
-                                    text = activePersona?.name?.ifBlank { fallbackPersonaTitle } ?: defaultPersonaTitle,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                                ) {
-                                    Text(
-                                        text = if (isFemboy) "🐾 ФЕМБОЙЧИК" else if (isEn) "PERSONA" else "ПЕРСОНА",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(4.dp))
-
-                            val ageStr = if (activePersona != null && activePersona.age > 0) "${activePersona.age} ${if (isEn) "y/o" else "лет"}" else ""
-                            val genderStr = activePersona?.gender?.ifBlank { null } ?: (if (isEn) "Female" else "Женский")
-                            val metaStr = listOfNotNull(ageStr.ifBlank { null }, genderStr).joinToString("; ")
-                            val descStr = activePersona?.shortDescription?.ifBlank { null } ?: metaStr
-
-                            Text(
-                                text = descStr,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Box {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        ) {
                             AvatarImage(
                                 uri = activePersona?.avatarUri ?: "drawable://avatar_app_dark",
                                 contentDescription = activePersona?.name ?: "Persona",
-                                size = 64.dp,
+                                size = 54.dp,
                                 frameUri = activePersona?.avatarFrameUri ?: settings.userActiveFrameUri
                             )
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(20.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Person,
-                                    contentDescription = "Switch persona",
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.padding(3.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                val defaultPersonaTitle = if (isEn) "Your Persona" else "Ваша персона"
+                                val fallbackPersonaTitle = if (isEn) "Main Persona" else "Основная персона"
+                                Text(
+                                    text = activePersona?.name?.ifBlank { fallbackPersonaTitle } ?: defaultPersonaTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = primaryLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                val ageStr = if (activePersona != null && activePersona.age > 0) "${activePersona.age} ${if (isEn) "y/o" else "лет"}" else ""
+                                val genderStr = activePersona?.gender?.ifBlank { null } ?: (if (isEn) "Persona" else "Персона")
+                                val descStr = activePersona?.shortDescription?.ifBlank { null }
+                                    ?: listOf(genderStr, ageStr).filter { it.isNotBlank() }.joinToString(", ")
+                                Text(
+                                    text = descStr,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = secondaryLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
+
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = secondaryLabel.copy(alpha = 0.55f),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
+                // 2. Category Menu Groups (iOS InsetGrouped with soft pastel indie accents)
+                val cBlue = if (isLight) Color(0xFF0284C7) else Color(0xFF7DD3FC)
+                val cPurple = if (isLight) Color(0xFF7C3AED) else Color(0xFFC4B5FD)
+                val cPink = if (isLight) Color(0xFFDB2777) else Color(0xFFF9A8D4)
+                val cGreen = if (isLight) Color(0xFF059669) else Color(0xFF6EE7B7)
+                val cAmber = if (isLight) Color(0xFFD97706) else Color(0xFFFCD34D)
+                val cIndigo = if (isLight) Color(0xFF4F46E5) else Color(0xFFA5B4FC)
+                val cTeal = if (isLight) Color(0xFF0D9488) else Color(0xFF5EEAD4)
 
-                // 2. Category Menu Cards / Buttons (Matching draft sketch list!)
-                val hubCategories = listOf(
+                val group1 = listOf(
                     HubCategoryItem(
                         id = 0,
-                        title = if (isFemboy) "Оформление и Стиль (uwu)" else if (isEn) "Appearance & Design" else "Оформление и Стиль",
-                        subtitle = if (isFemboy) "Палитра, темы, миленькие шрифты и чулочки" else if (isEn) "Themes, accent color, fonts & transparency" else "Палитра, темы, шрифты и прозрачность",
-                        icon = Icons.Default.Palette,
-                        accentColor = Color(0xFFC084FC)
-                    ),
+                        title = if (isEn) "Data" else "Данные",
+                        subtitle = "",
+                        icon = Icons.Rounded.CloudQueue,
+                        accentColor = cBlue
+                    )
+                )
+                val group2 = listOf(
                     HubCategoryItem(
                         id = 1,
-                        title = if (isFemboy) "Язык интерфейса / Ня~" else if (isEn) "Language & Localization" else "Язык интерфейса / Language",
-                        subtitle = if (isFemboy) "Русский, English, Фембойский (🐾)" else if (isEn) "English / Русский language" else "Выбор языка: Русский / English",
-                        icon = Icons.Default.Language,
-                        accentColor = Color(0xFF38BDF8)
+                        title = if (isEn) "Appearance" else "Оформление",
+                        subtitle = "",
+                        icon = Icons.Rounded.Palette,
+                        accentColor = cPurple
                     ),
                     HubCategoryItem(
                         id = 2,
-                        title = if (isFemboy) "Обои и видеофончики" else if (isEn) "Wallpapers & Live Video" else "Обои и видеофон",
-                        subtitle = if (isFemboy) "Фоны чатиков, живые обои и параллакс" else if (isEn) "Chat backgrounds, video wallpapers, parallax" else "Фоны диалогов, живые видео-обои и параллакс",
-                        icon = Icons.Default.Wallpaper,
-                        accentColor = Color(0xFFF472B6)
+                        title = if (isEn) "Chats" else "Чаты",
+                        subtitle = "",
+                        icon = Icons.Rounded.ChatBubbleOutline,
+                        accentColor = cPink
                     ),
                     HubCategoryItem(
                         id = 3,
-                        title = if (isFemboy) "ИИ-Няшки и Модельки" else if (isEn) "AI Models & Providers" else "ИИ-Провайдеры и Модели",
-                        subtitle = if (isFemboy) "Настройка OpenRouter, Gemini, Grok, ключики" else if (isEn) "OpenRouter, Gemini, Grok, BYOK keys" else "Настройка OpenRouter, Gemini, Grok, API ключи",
-                        icon = Icons.Default.Psychology,
-                        accentColor = Color(0xFF34D399),
-                        isExternalNav = true
+                        title = if (isEn) "AI & Providers" else "ИИ и Провайдеры",
+                        subtitle = "",
+                        icon = Icons.Rounded.Psychology,
+                        accentColor = cGreen
                     ),
                     HubCategoryItem(
                         id = 4,
-                        title = if (isFemboy) "Поведение и мармеладки" else if (isEn) "Behavior & Chat Parameters" else "Поведение и генерация",
-                        subtitle = if (isFemboy) "Лимиты токенов, скорость печати, разделители" else if (isEn) "Context limits, typing speed, text alignment" else "Лимиты токенов, скорость печати, разделители",
-                        icon = Icons.Default.Forum,
-                        accentColor = Color(0xFFF59E0B)
+                        title = if (isEn) "Behavior" else "Поведение",
+                        subtitle = "",
+                        icon = Icons.Rounded.Tune,
+                        accentColor = cAmber
                     ),
                     HubCategoryItem(
                         id = 5,
-                        title = if (isFemboy) "Сохраняшки и Система" else if (isEn) "Backup & System" else "Бэкапы и Система",
-                        subtitle = if (isFemboy) "Выборочный экспорт ZIP, обновления, промпты" else if (isEn) "ZIP export/import, updates, system prompt" else "Выборочный экспорт ZIP, обновления, промпт",
-                        icon = Icons.Default.SettingsBackupRestore,
-                        accentColor = Color(0xFF6366F1)
-                    ),
+                        title = if (isEn) "Plugins" else "Плагины",
+                        subtitle = "",
+                        icon = Icons.Rounded.Extension,
+                        accentColor = cIndigo
+                    )
+                )
+                val group3 = listOf(
                     HubCategoryItem(
                         id = 6,
-                        title = if (isFemboy) "Плагинчики и Расширения" else if (isEn) "Plugins & Extensions" else "Плагины и Расширения",
-                        subtitle = if (isFemboy) "Импорт .uplugin, Motion Blur, Lua скрипты" else if (isEn) "Import .uplugin, Motion Blur, Lua scripts" else "Импорт .uplugin, Motion Blur, Lua скрипты",
-                        icon = Icons.Default.Extension,
-                        accentColor = Color(0xFFE11D48)
-                    ),
-                    HubCategoryItem(
-                        id = 7,
-                        title = if (isEn) "Account" else "Аккаунт",
-                        subtitle = if (isEn) "Optional Google sync (Drive appData), local avatar" else "Вход через Google, скрытая папка Диска и аватар",
-                        icon = Icons.Default.AccountCircle,
-                        accentColor = Color(0xFF0EA5E9)
+                        title = if (isEn) "About" else "О приложении",
+                        subtitle = "",
+                        icon = Icons.Rounded.Info,
+                        accentColor = cTeal
                     )
                 ) + if (settings.developerSettingsUnlocked) {
-                    val devSubtitle = when {
-                        settings.githubAccessToken.isNotBlank() && settings.githubRepoWriteAccess ->
-                            if (isEn) "GitHub: @${settings.githubUsername} • box.json write OK" else "GitHub: @${settings.githubUsername} • доступ к box.json есть"
-                        settings.githubAccessToken.isNotBlank() ->
-                            if (isEn) "GitHub: @${settings.githubUsername} • no write access" else "GitHub: @${settings.githubUsername} • нет прав записи"
-                        else ->
-                            if (isEn) "GitHub auth & box.json publishing" else "Авторизация GitHub и публикация в box.json"
-                    }
                     listOf(
                         HubCategoryItem(
                             id = 99,
                             title = if (isEn) "Developer Settings" else "Настройки разработчика",
-                            subtitle = devSubtitle,
-                            icon = Icons.Default.Code,
-                            accentColor = Color(0xFF10B981),
+                            subtitle = "",
+                            icon = Icons.Rounded.Code,
+                            accentColor = cGreen,
                             isExternalNav = true
                         )
                     )
-                } else {
-                    emptyList()
-                }
+                } else emptyList()
 
-                hubCategories.forEach { cat ->
+                listOf(group1, group2, group3).forEach { group ->
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable {
-                                if (cat.id == 99) {
-                                    onOpenDeveloperSettings()
-                                } else if (cat.isExternalNav) {
-                                    onOpenProviders()
-                                } else {
-                                    vaultHubSection = cat.id
-                                }
-                            }
+                        shape = RoundedCornerShape(14.dp),
+                        color = cardBg,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f).padding(end = 10.dp)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = cat.accentColor.copy(alpha = 0.18f),
-                                    border = BorderStroke(1.dp, cat.accentColor.copy(alpha = 0.4f)),
-                                    modifier = Modifier.size(42.dp)
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            group.forEachIndexed { idx, cat ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (cat.id == 99) {
+                                                onOpenDeveloperSettings()
+                                            } else if (cat.isExternalNav) {
+                                                onOpenProviders()
+                                            } else {
+                                                vaultHubSection = cat.id
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = cat.icon,
-                                            contentDescription = null,
-                                            tint = cat.accentColor,
-                                            modifier = Modifier.size(22.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f).padding(end = 10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(29.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(cat.accentColor.copy(alpha = if (isLight) 0.14f else 0.18f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = cat.icon,
+                                                contentDescription = null,
+                                                tint = cat.accentColor,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(13.dp))
+                                        Text(
+                                            text = cat.title,
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                            fontWeight = FontWeight.Normal,
+                                            color = primaryLabel,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                }
-
-                                Spacer(modifier = Modifier.width(14.dp))
-
-                                Column {
-                                    Text(
-                                        text = cat.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = secondaryLabel.copy(alpha = 0.55f),
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = cat.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                }
+                                if (idx < group.lastIndex) {
+                                    HorizontalDivider(
+                                        thickness = 0.5.dp,
+                                        color = hairlineBorder,
+                                        modifier = Modifier.padding(start = 58.dp)
                                     )
                                 }
                             }
-
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
                         }
                     }
                 }
+
+                // Warm indie footer
+                Text(
+                    text = if (isEn) {
+                        "Untitled · indie roleplay engine, crafted with care"
+                    } else {
+                        "Untitled · инди-движок для живых историй"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                    color = secondaryLabel.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                )
             }
         } else {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
             ) {
                 if (!isVaultHub) {
                     // Left Navigation Rail / Vertical Tabs for Classic Mode
@@ -885,7 +614,7 @@ fun AppSettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                                .padding(top = headerHeightDp + 8.dp, bottom = 128.dp + navBarBottom, start = 4.dp, end = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -904,13 +633,13 @@ fun AppSettingsScreen(
                                                 }
                                             } else {
                                                 val targetIndex = when (index) {
-                                                    0 -> 0
-                                                    1 -> languageStartIndex
-                                                    2 -> wallpapersStartIndex
-                                                    3 -> aiModelsStartIndex
+                                                    0 -> accountStartIndex
+                                                    1 -> appearanceStartIndex
+                                                    2 -> chatsWallpapersStartIndex
+                                                    3 -> aiProvidersStartIndex
                                                     4 -> behaviorStartIndex
-                                                    5 -> systemStartIndex
-                                                    6 -> pluginsStartIndex
+                                                    5 -> pluginsStartIndex
+                                                    6 -> aboutStartIndex
                                                     else -> 0
                                                 }
                                                 coroutineScope.launch {
@@ -972,10 +701,11 @@ fun AppSettingsScreen(
                     .weight(1f)
                     .fillMaxHeight()
                     .motionBlurOnScroll(settings.pluginMotionBlurEnabled, listState, settings.pluginMotionBlurIntensity),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = headerHeightDp + 10.dp, bottom = 128.dp + navBarBottom),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                // Persona Header Card
+                // Persona Header Card (only in classic mode; VaultHub already has it on root landing)
+                if (!isVaultHub) {
                 item(key = "persona_profile_header") {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -1068,117 +798,115 @@ fun AppSettingsScreen(
                         }
                     }
                 }
+                }
 
                 val activeCategorySection: Int? = if (isVaultHub) vaultHubSection else (if (settings.settingsCategoryIsolationMode) selectedCategoryTab else null)
 
-                // 1. Language Section (Язык интерфейса)
-                if (activeCategorySection == null || activeCategorySection == 1) {
-                item(key = "section_language") {
-                    Text(
-                        text = "🌐 " + com.example.util.tr("settings_language_section", "Язык интерфейса / Localization"),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                    modifier = Modifier.size(36.dp)
+                // 0. Данные (Аккаунт, Синхронизация и Бэкапы)
+                if (activeCategorySection == null || activeCategorySection == 0) {
+                    item(key = "section_account") {
+                        AccountSettingsSection(
+                            settings = settings,
+                            onUpdateSettings = onUpdateSettings,
+                            isEn = isEn,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = cardBg,
+                            modifier = Modifier
+                                .studioElement("settings_backup_card")
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenBackup() }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text("🌐", fontSize = 20.sp)
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = com.example.util.tr("settings_language_section", "Язык интерфейса / Localization"),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = com.example.util.tr("settings_language_desc", "Выберите язык приложения, импортируйте или экспортируйте JSON перевода"),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            val languages = remember(context) { com.example.util.AppStrings.getAvailableLanguages(context) }
-                            val currentLang = settings.appLanguage
-
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                languages.forEach { langInfo ->
-                                    val isSelected = currentLang.equals(langInfo.code, ignoreCase = true)
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                                        border = BorderStroke(
-                                            if (isSelected) 1.5.dp else 1.dp,
-                                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                                        ),
+                                    Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable {
-                                                onUpdateSettings(settings.copy(appLanguage = langInfo.code))
-                                            }
+                                            .size(29.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(elevatedBg),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(langInfo.iconEmoji, fontSize = 22.sp)
-                                                Spacer(modifier = Modifier.width(12.dp))
-                                                Column {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Text(
-                                                            text = langInfo.name,
-                                                            fontWeight = FontWeight.Bold,
-                                                            style = MaterialTheme.typography.bodyMedium
-                                                        )
-                                                        if (isSelected) {
-                                                            Spacer(modifier = Modifier.width(8.dp))
-                                                            Surface(
-                                                                shape = RoundedCornerShape(6.dp),
-                                                                color = MaterialTheme.colorScheme.primary
-                                                            ) {
-                                                                Text(
-                                                                    text = com.example.util.tr("providers_active_badge", "АКТИВЕН"),
-                                                                    fontSize = 9.sp,
-                                                                    fontWeight = FontWeight.ExtraBold,
-                                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    Text(
-                                                        text = langInfo.description,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
+                                        Icon(
+                                            imageVector = Icons.Rounded.Backup,
+                                            contentDescription = null,
+                                            tint = primaryLabel,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isEn) "Backups & ZIP Export" else "Резервные копии и экспорт ZIP",
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp),
+                                        color = primaryLabel
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = secondaryLabel.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
 
-                                            RadioButton(
-                                                selected = isSelected,
-                                                onClick = { onUpdateSettings(settings.copy(appLanguage = langInfo.code)) }
+                }
+
+                // 1. Оформление и Интерфейс (4 подвкладки: Темы и цвета, Стекло и анимации, Элементы и язык, Атмосфера и эффекты)
+                if (activeCategorySection == null || activeCategorySection == 1) {
+                    item(key = "appearance_subtabs") {
+                        val subTabs = listOf(
+                            "themes" to (if (isEn) "Themes" else "Темы"),
+                            "glass" to (if (isEn) "Glass" else "Стекло"),
+                            "elements" to (if (isEn) "Elements" else "Элементы"),
+                            "effects" to (if (isEn) "Effects" else "Эффекты")
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = elevatedBg,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                subTabs.forEach { (key, label) ->
+                                    val selected = appearanceSubTab == key
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) cardBg else Color.Transparent,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { appearanceSubTab = key }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) primaryLabel else secondaryLabel,
+                                                maxLines = 1
                                             )
                                         }
                                     }
@@ -1186,307 +914,408 @@ fun AppSettingsScreen(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(14.dp))
-                }
-                }
 
-                if (activeCategorySection == null || activeCategorySection == 0) {
-                item(key = "appearance_subtabs") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = appearanceSubTab == "general",
-                            onClick = { appearanceSubTab = "general" },
-                            label = { Text(if (isEn) "General" else "Общее", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        FilterChip(
-                            selected = appearanceSubTab == "chats",
-                            onClick = { appearanceSubTab = "chats" },
-                            label = { Text(if (isEn) "Chats" else "Чаты", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                }
-                
-                if (appearanceSubTab == "general") {
+                    if (appearanceSubTab == "themes") {
                 item(key = "section_appearance") {
                     Text(
-                        text = if (isEn) "🎨 Appearance & Themes" else "🎨 Оформление",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 8.dp)
+                        text = if (isEn) "LAYOUT" else "ИНТЕРФЕЙС",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = secondaryLabel,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
                     )
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(14.dp),
+                        color = cardBg,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Dashboard, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = if (isEn) "Interface Layout Variant" else "Вариант интерфейса",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = if (isEn) "Select the main screen layout for the application" else "Выберите компоновку главного экрана приложения",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            // Variant cards
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             val variants = listOf(
-                                Triple("classic", if (isEn) "Classic Messenger" else "Классический мессенджер", if (isEn) "Traditional list view with dialogues, tabs, and categories" else "Традиционный вид со списком диалогов, вкладками и категориями"),
-                                Triple("vault_hub", if (isEn) "New Untitled Hub" else "Новый Untitled", if (isEn) "Main showcase screen with character vault from box.json, banners, quick actions, and dialogues" else "Главный экран — витрина персонажей из box.json, баннеры, быстрые действия и диалоги")
+                                Triple("classic", if (isEn) "Classic Messenger" else "Классический мессенджер", if (isEn) "Tabs and list view" else "Вкладки и список диалогов"),
+                                Triple("vault_hub", if (isEn) "New Untitled" else "Новый Untitled", if (isEn) "Showcase hub and floating bar" else "Витрина ботов и плавающий бар")
                             )
-
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                variants.forEach { (id, title, desc) ->
-                                    val isSelected = settings.uiVariant == id || (id == "classic" && settings.uiVariant != "vault_hub")
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                                        border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { onUpdateSettings(settings.copy(uiVariant = id)) }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            RadioButton(
-                                                selected = isSelected,
-                                                onClick = { onUpdateSettings(settings.copy(uiVariant = id)) }
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                                Text(desc, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
+                            variants.forEachIndexed { idx, (id, title, desc) ->
+                                val isSelected = settings.uiVariant == id || (id == "classic" && settings.uiVariant != "vault_hub")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onUpdateSettings(settings.copy(uiVariant = id)) }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp),
+                                            fontWeight = FontWeight.Medium,
+                                            color = primaryLabel
+                                        )
+                                        Text(
+                                            text = desc,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = secondaryLabel
+                                        )
                                     }
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = accentText,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                if (idx < variants.lastIndex) {
+                                    HorizontalDivider(
+                                        thickness = 0.5.dp,
+                                        color = hairlineBorder,
+                                        modifier = Modifier.padding(start = 16.dp)
+                                    )
                                 }
                             }
 
                             if (settings.uiVariant == "vault_hub") {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text(
-                                    if (isEn) "Default Start Tab on Hub:" else "Основная вкладка Новый Untitled:",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                HorizontalDivider(thickness = 0.5.dp, color = hairlineBorder)
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    val startTabs = listOf(
-                                        "general" to if (isEn) "General (Vault)" else "Общее (Хранилище)",
-                                        "chats" to if (isEn) "Chats (Dialogues)" else "Чаты (Диалоги)"
+                                    Text(
+                                        text = if (isEn) "Start screen" else "Стартовая вкладка",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = secondaryLabel
                                     )
-                                    startTabs.forEach { (tabId, label) ->
-                                        val isSelected = settings.vaultHubStartTab == tabId
-                                        FilterChip(
-                                            selected = isSelected,
-                                            onClick = { onUpdateSettings(settings.copy(vaultHubStartTab = tabId)) },
-                                            label = { Text(label, fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                                            leadingIcon = if (isSelected) {
-                                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                            } else null,
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                    val startTabs = listOf(
+                                        "general" to if (isEn) "General" else "Общее",
+                                        "chats" to if (isEn) "Chats" else "Чаты"
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = elevatedBg,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(3.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            startTabs.forEach { (tabId, label) ->
+                                                val isSelected = settings.vaultHubStartTab == tabId
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = if (isSelected) cardBg else Color.Transparent,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .clickable { onUpdateSettings(settings.copy(vaultHubStartTab = tabId)) }
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier.padding(vertical = 7.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(
+                                                            text = label,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                            color = if (isSelected) primaryLabel else secondaryLabel
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
-
                         }
                     }
                 }
 
-                item(key = "section_icon_packs") {
+
+                // 3. Theme and Background Styling
+                item {
+                    Text(
+                        text = if (isEn) "THEME" else "ТЕМА ФОНА",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = secondaryLabel,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+                    )
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(14.dp),
+                        color = cardBg,
+                        modifier = Modifier
+                            .studioElement("settings_theme_card")
+                            .fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Category, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = if (isEn) "Icon Pack Style" else "Набор иконок",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = if (isEn) "Change icon appearance across the entire interface" else "Стиль иконок во всём интерфейсе приложения",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            val emojiDownloads by com.example.ui.components.EmojiPackManager.downloadProgress.collectAsState()
-
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            // Theme cards grid
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                com.example.ui.components.EmojiPackManager.AVAILABLE_PACKS.forEach { pack ->
-                                    val isSelected = settings.iconPack == pack.id
-                                    val title = if (isEn) pack.nameEn else pack.nameRu
-                                    val desc = if (isEn) pack.descEn else pack.descRu
-                                    val progress = emojiDownloads[pack.id]
-                                    val isOfflineReady = remember(pack.id, progress) {
-                                        if (pack.supportsDownload) com.example.ui.components.EmojiPackManager.isPackDownloaded(context, pack.id) else true
-                                    }
-
-                                    val selectAndDownload = {
-                                        onUpdateSettings(settings.copy(iconPack = pack.id))
-                                        if (pack.supportsDownload && !isOfflineReady && progress == null) {
-                                            com.example.ui.components.EmojiPackManager.downloadPack(context, pack.id)
-                                        }
-                                    }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                                        border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { selectAndDownload() }
+                                com.example.ui.theme.AvailableThemes.chunked(2).forEach { rowThemes ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            RadioButton(
-                                                selected = isSelected,
-                                                onClick = { selectAndDownload() }
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                                    // Живое превью стиля
-                                                    CompositionLocalProvider(com.example.ui.components.LocalIconPack provides pack.id) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                            com.example.ui.components.AdaptiveUiIcon("💬", size = 16.dp)
-                                                            com.example.ui.components.AdaptiveUiIcon("🤖", size = 16.dp)
-                                                            com.example.ui.components.AdaptiveUiIcon("🎨", size = 16.dp)
-                                                            com.example.ui.components.AdaptiveUiIcon("⚙️", size = 16.dp)
-                                                        }
+                                        rowThemes.forEach { themeOption ->
+                                            val isSelected = settings.themeMode == themeOption.id ||
+                                                (themeOption.id == "graphite" && (settings.themeMode == "dark" || settings.themeMode == "system"))
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = themeOption.previewSurface,
+                                                border = BorderStroke(
+                                                    width = if (isSelected) 2.dp else 0.5.dp,
+                                                    color = if (isSelected) accentFill else Color.White.copy(alpha = 0.12f)
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        onUpdateSettings(settings.copy(themeMode = themeOption.id))
                                                     }
-                                                }
-                                                Text(desc, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                                                if (pack.supportsDownload) {
-                                                    Spacer(modifier = Modifier.height(4.dp))
-                                                    if (progress != null) {
-                                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                            LinearProgressIndicator(
-                                                                progress = { progress },
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .height(4.dp)
-                                                                    .clip(RoundedCornerShape(2.dp)),
-                                                                color = MaterialTheme.colorScheme.primary,
-                                                            )
-                                                            Text(
-                                                                if (isEn) "Downloading for offline... ${(progress * 100).toInt()}%" else "Скачивание в память... ${(progress * 100).toInt()}%",
-                                                                fontSize = 10.5.sp,
-                                                                color = MaterialTheme.colorScheme.primary
-                                                            )
-                                                        }
-                                                    } else if (isOfflineReady) {
-                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                            Icon(Icons.Default.CloudDone, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
-                                                            Text(
-                                                                if (isEn) "Saved to memory (works offline)" else "Сохранено в память (работает оффлайн)",
-                                                                fontSize = 10.5.sp,
-                                                                color = MaterialTheme.colorScheme.primary
-                                                            )
-                                                        }
-                                                    } else {
-                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                            Icon(Icons.Default.CloudDownload, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
-                                                            Text(
-                                                                if (isEn) "Downloads automatically on selection" else "Скачается автоматически при выборе",
-                                                                fontSize = 10.5.sp,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
-                                                        }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(22.dp)
+                                                            .clip(CircleShape)
+                                                            .background(themeOption.previewBg)
+                                                            .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(9.dp)
+                                                                .clip(CircleShape)
+                                                                .background(themeOption.previewSurface)
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = themeOption.name,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        color = Color(0xFFF4F4F5),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    if (isSelected) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.CheckCircle,
+                                                            contentDescription = null,
+                                                            tint = accentFill,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
                                                     }
                                                 }
                                             }
+                                        }
+                                        if (rowThemes.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
-                                            if (pack.supportsDownload && isOfflineReady && progress == null) {
-                                                IconButton(
-                                                    onClick = {
-                                                        com.example.ui.components.EmojiPackManager.downloadPack(context, pack.id, force = true)
-                                                    },
-                                                    modifier = Modifier.size(28.dp)
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .studioElement("settings_accent_card")
+                                    .fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(if (isEn) "Accent Color Palette" else "Палитра акцентных цветов", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        Text(if (isEn) "Select UI accent or set custom HEX code" else "Выберите акцент интерфейса или задайте свой HEX код", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { showCustomHexDialog = true },
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(Icons.Default.Colorize, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("HEX", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                val selectedPreset = AccentPresetDetails.find { it.colorLong == settings.accentColorLong }
+                                if (selectedPreset != null) {
+                                    Text(
+                                        text = "${selectedPreset.name} · ${if (isEn) selectedPreset.noteEn else selectedPreset.noteRu}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
+                                }
+
+                                // 10 clean accent swatches in 2 symmetrical rows of 5
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    AccentPresetDetails.chunked(5).forEach { rowPresets ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            rowPresets.forEach { preset ->
+                                                val isSelected = settings.accentColorLong == preset.colorLong
+                                                val localizedName = localizeAccentName(preset.name, isEn)
+                                                val swatchColor = Color(preset.colorLong)
+                                                val checkTint = if (swatchColor.red * 0.299 + swatchColor.green * 0.587 + swatchColor.blue * 0.114 > 0.55) {
+                                                    Color(preset.buttonTextLong)
+                                                } else {
+                                                    Color.White
+                                                }
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .clickable { onUpdateSettings(settings.copy(accentColorLong = preset.colorLong)) }
+                                                        .padding(vertical = 4.dp)
                                                 ) {
-                                                    Icon(
-                                                        Icons.Default.Refresh,
-                                                        contentDescription = if (isEn) "Re-download pack" else "Обновить пак",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                                        modifier = Modifier.size(16.dp)
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .clip(CircleShape)
+                                                            .background(swatchColor)
+                                                            .then(
+                                                                if (isSelected) Modifier.border(
+                                                                    BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface),
+                                                                    CircleShape
+                                                                ) else Modifier
+                                                            ),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        if (isSelected) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Check,
+                                                                contentDescription = null,
+                                                                tint = checkTint,
+                                                                modifier = Modifier.size(19.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    Text(
+                                                        text = localizedName,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontSize = 10.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                                     )
                                                 }
                                             }
+                                            if (rowPresets.size < 5) {
+                                                repeat(5 - rowPresets.size) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                }
+                        item {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                        }
 
-                item(key = "section_app_launcher_icon") {
+                        // Adaptive Accent Tinting for Avatars & Banners
+                        item(key = "section_appearance_tinting") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                            Text(
+                                                text = if (isFemboy) "🎨 Тонирование аватарок под цвет темы" else if (isEn) "Adaptive Accent Tinting" else "Тонирование аватарок под цвет темы",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = if (isFemboy) "Аватарки ботиков, баннеры и рамочки слегка подкрашиваются в цвет выбранной темы (uwu)" else if (isEn) "Slightly tints bot avatars, banners, and frames in your active theme accent color" else "Аватарки ботов, баннеры и рамки слегка подкрашиваются в выбранный акцентный цвет темы",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = "${(settings.accentTintIntensity * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    Slider(
+                                        value = settings.accentTintIntensity,
+                                        onValueChange = { onUpdateSettings(settings.copy(accentTintIntensity = it)) },
+                                        valueRange = 0.0f..0.40f,
+                                        steps = 7
+                                    )
+
+                                    // Live Interactive Preview of Tinting
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            AvatarImage(
+                                                uri = activePersona?.avatarUri ?: "drawable://avatar_app_dark",
+                                                contentDescription = null,
+                                                size = 48.dp,
+                                                accentTintIntensity = settings.accentTintIntensity,
+                                                accentColor = MaterialTheme.colorScheme.primary
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column {
+                                                Text(
+                                                    text = if (isFemboy) "Предпросмотр тонирования (uwu)" else if (isEn) "Tinting Live Preview" else "Предпросмотр тонирования",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = if (isEn) "Live theme accent overlay effect" else "Наглядный эффект подкраски под тему",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                    } else if (appearanceSubTab == "glass") {
+                item(key = "section_appearance_glass") {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -1494,218 +1323,6 @@ fun AppSettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Apps, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = if (isEn) "App Launcher Icon" else "Иконка приложения",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = if (isEn) "Choose default or original launcher icon" else "Выбирайте новую по умолчанию или исходную иконку",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                // 1. Classic Icon (Default / Original)
-                                val isClassic = settings.appIconStyle != "new"
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (isClassic) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                                    border = BorderStroke(if (isClassic) 2.dp else 1.dp, if (isClassic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            onUpdateSettings(settings.copy(appIconStyle = "classic"))
-                                            com.example.util.AppIconHelper.applyLauncherIcon(context, "classic")
-                                        }
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = Color(0xFFEBEBF0),
-                                            border = BorderStroke(1.dp, Color(0xFFD0D0D8)),
-                                            modifier = Modifier.size(52.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Image(
-                                                    painter = painterResource(R.drawable.ic_launcher_foreground),
-                                                    contentDescription = "Classic Icon",
-                                                    modifier = Modifier.size(38.dp)
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = if (isEn) "Classic (Default)" else "Исходная (По умолчанию)",
-                                            fontWeight = if (isClassic) FontWeight.Bold else FontWeight.Normal,
-                                            fontSize = 11.5.sp,
-                                            color = if (isClassic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                        )
-                                        Text(
-                                            text = if (isEn) "Original 'U' frame" else "Фирменная 'U'",
-                                            fontSize = 9.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                        )
-                                    }
-                                }
-
-                                // 2. New Icon (Optional: File with X)
-                                val isNew = settings.appIconStyle == "new"
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (isNew) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                                    border = BorderStroke(if (isNew) 2.dp else 1.dp, if (isNew) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            onUpdateSettings(settings.copy(appIconStyle = "new"))
-                                            com.example.util.AppIconHelper.applyLauncherIcon(context, "new")
-                                        }
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = Color.White,
-                                            border = BorderStroke(1.dp, Color(0xFFE0E0E0)),
-                                            modifier = Modifier.size(52.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Image(
-                                                    painter = painterResource(R.drawable.ic_launcher_new_foreground),
-                                                    contentDescription = "New Icon",
-                                                    modifier = Modifier.size(38.dp)
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = if (isEn) "New Icon" else "Новая иконка",
-                                            fontWeight = if (isNew) FontWeight.Bold else FontWeight.Normal,
-                                            fontSize = 11.5.sp,
-                                            color = if (isNew) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                        )
-                                        Text(
-                                            text = if (isEn) "File with X on white" else "Документ с крестиком",
-                                            fontSize = 9.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item(key = "section_appearance_fonts_and_glass") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            // Typography / Fonts Section
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.TextFields, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (isEn) "App Fonts:" else "Шрифты приложения:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(AvailableBaseFonts) { fontOpt ->
-                                    val isSelected = settings.fontFamilyChoice == fontOpt.id
-                                    val fontName = if (isEn) {
-                                        when (fontOpt.id) {
-                                            "system" -> "System (Default)"
-                                            "montserrat" -> "Montserrat (Modern Sans)"
-                                            "playfair" -> "Playfair Display (Serif)"
-                                            "roboto_mono" -> "Roboto Mono (Monospace)"
-                                            "serif" -> "Serif (Classic)"
-                                            "sans_serif" -> "Sans-Serif"
-                                            else -> fontOpt.nameRu
-                                        }
-                                    } else fontOpt.nameRu
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { onUpdateSettings(settings.copy(fontFamilyChoice = fontOpt.id)) },
-                                        label = { Text(fontName, fontSize = 11.sp, fontFamily = fontOpt.fontFamily) },
-                                        leadingIcon = if (isSelected) {
-                                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                                        } else null,
-                                        shape = RoundedCornerShape(8.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            val isCustomFont = settings.fontFamilyChoice == "custom"
-                            FilledTonalButton(
-                                onClick = { fontFilePicker.launch("*/*") },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (settings.customFontName.isNotBlank()) {
-                                        if (isEn) "Imported: ${settings.customFontName} (Change .TTF)" else "Импортирован: ${settings.customFontName} (Сменить .TTF)"
-                                    } else {
-                                        if (isEn) "➕ Import Custom Font (.ttf / .otf)" else "➕ Импортировать свой шрифт (.ttf / .otf)"
-                                    },
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-
-                            if (settings.customFontName.isNotBlank() && !isCustomFont) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                OutlinedButton(
-                                    onClick = { onUpdateSettings(settings.copy(fontFamilyChoice = "custom")) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text(if (isEn) "Activate ${settings.customFontName}" else "Активировать ${settings.customFontName}", fontSize = 12.sp)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                            Spacer(modifier = Modifier.height(14.dp))
-
                             // 🔮 TRANSPARENCY & LIQUID GLASS CONTROLS
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1816,10 +1433,9 @@ fun AppSettingsScreen(
                                             .background(
                                                 Brush.linearGradient(
                                                     listOf(
-                                                        Color(0xFF4F46E5),
-                                                        Color(0xFF9333EA),
-                                                        Color(0xFFEC4899),
-                                                        Color(0xFF0EA5E9)
+                                                        accentFill.copy(alpha = 0.72f),
+                                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.58f),
+                                                        MaterialTheme.colorScheme.surfaceVariant
                                                     )
                                                 )
                                             )
@@ -1830,7 +1446,7 @@ fun AppSettingsScreen(
                                                 .align(Alignment.TopStart)
                                                 .offset(x = 18.dp, y = 10.dp)
                                                 .clip(CircleShape)
-                                                .background(Color(0xFFFBBF24).copy(alpha = 0.85f))
+                                                .background(accentFill.copy(alpha = 0.45f))
                                         )
                                         Box(
                                             modifier = Modifier
@@ -1838,7 +1454,7 @@ fun AppSettingsScreen(
                                                 .align(Alignment.BottomEnd)
                                                 .offset(x = (-14).dp, y = 14.dp)
                                                 .clip(CircleShape)
-                                                .background(Color(0xFF22D3EE).copy(alpha = 0.80f))
+                                                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
                                         )
                                         Text(
                                             text = "LIQUID GLASS • 2.0.2 • BLUR & LENS",
@@ -1869,9 +1485,9 @@ fun AppSettingsScreen(
                                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                                 Text(
                                                     text = if (settings.liquidGlassEnabled) {
-                                                        if (isEn) "💧 Liquid Glass Preview" else "💧 Предпросмотр Liquid Glass"
+                                                        if (isEn) "Liquid Glass Preview" else "Предпросмотр Liquid Glass"
                                                     } else {
-                                                        if (isEn) "✨ Transparency Preview" else "✨ Предпросмотр прозрачности"
+                                                        if (isEn) "Transparency Preview" else "Предпросмотр прозрачности"
                                                     },
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 13.sp,
@@ -1936,7 +1552,7 @@ fun AppSettingsScreen(
                                     Spacer(modifier = Modifier.height(4.dp))
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         val frostOptions = listOf(
-                                            "clear" to (if (isEn) "💧 Clear" else "💧 Прозрачное"),
+                                            "clear" to (if (isEn) "Clear" else "Прозрачное"),
                                             "frosted" to (if (isEn) "❄️ Frosted" else "❄️ Матовое"),
                                             "crystal" to (if (isEn) "💎 Crystal" else "💎 Хрусталь"),
                                             "smoked" to (if (isEn) "🌫️ Smoked" else "🌫️ Дымчатое")
@@ -2227,645 +1843,6 @@ fun AppSettingsScreen(
                     }
                 }
 
-                // 2. App Icons in Different Colors
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.AppShortcut, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(if (isEn) "App Icon Variants" else "Варианты иконки приложения", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                    Text(if (isEn) "Choose app icon color and style" else "Выберите цвет и стиль значка приложения", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            val iconVariants = listOf(
-                                Triple("purple", if (isEn) "Purple Neon" else "Фиолетовый Неон", Color(0xFFC084FC)),
-                                Triple("cyan", if (isEn) "Cyber Cyan" else "Кибер Циан", Color(0xFF00F0FF)),
-                                Triple("pink", if (isEn) "Sakura Pink" else "Сакура Розовый", Color(0xFFF472B6)),
-                                Triple("emerald", if (isEn) "Emerald Jade" else "Изумрудный Нефрит", Color(0xFF34D399)),
-                                Triple("crimson", if (isEn) "Royal Ruby" else "Королевский Рубин", Color(0xFFFB7185)),
-                                Triple("gold", if (isEn) "Imperial Gold" else "Имперское Золото", Color(0xFFF59E0B)),
-                                Triple("dark", if (isEn) "Deep Obsidian" else "Глубокий Обсидиан", Color(0xFF334155)),
-                                Triple("arctic", if (isEn) "Arctic Ice" else "Арктический Лёд", Color(0xFF7DD3FC))
-                            )
-
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                iconVariants.chunked(2).forEach { rowIcons ->
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        rowIcons.forEach { (id, label, col) ->
-                                            val isSelected = settings.appIconVariant == id
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surface,
-                                                border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                                                modifier = Modifier.weight(1f).clickable { onUpdateSettings(settings.copy(appIconVariant = id)) }
-                                            ) {
-                                                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                    Box(
-                                                        modifier = Modifier.size(28.dp).clip(CircleShape).background(col),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                                                    }
-                                                    Spacer(modifier = Modifier.width(8.dp))
-                                                    Text(label, fontSize = 11.5.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, modifier = Modifier.weight(1f))
-                                                    if (isSelected) {
-                                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 3. Theme and Background Styling with Video Live Wallpaper
-                item {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-                                modifier = Modifier
-                                    .studioElement("settings_theme_card")
-                                    .fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.Palette,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column {
-                                            Text(
-                                                text = if (isEn) "App Appearance & Themes" else "Оформление и фоны приложения",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Text(
-                                                text = if (isEn) "10 background tones, gallery images and live video wallpapers" else "10 оттенков фона, фоны из галереи и живые видео-обои",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.height(14.dp))
-
-                                    // Theme cards grid
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        com.example.ui.theme.AvailableThemes.chunked(2).forEach { rowThemes ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                rowThemes.forEach { themeOption ->
-                                                    val isSelected = settings.themeMode == themeOption.id ||
-                                                        (themeOption.id == "graphite" && (settings.themeMode == "dark" || settings.themeMode == "system"))
-                                                    val themeTitle = themeOption.name
-                                                    val themeNote = if (isEn) themeOption.noteEn else themeOption.noteRu
-                                                    Surface(
-                                                        shape = RoundedCornerShape(12.dp),
-                                                        color = themeOption.previewSurface,
-                                                        border = BorderStroke(
-                                                            width = if (isSelected) 2.5.dp else 1.dp,
-                                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                                                        ),
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .clickable {
-                                                                onUpdateSettings(settings.copy(themeMode = themeOption.id))
-                                                            }
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(26.dp)
-                                                                    .clip(CircleShape)
-                                                                    .background(themeOption.previewBg)
-                                                                    .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
-                                                                contentAlignment = Alignment.Center
-                                                            ) {
-                                                                Box(
-                                                                    modifier = Modifier
-                                                                        .size(11.dp)
-                                                                        .clip(CircleShape)
-                                                                        .background(themeOption.previewSurface)
-                                                                )
-                                                            }
-                                                            Spacer(modifier = Modifier.width(8.dp))
-                                                            Column(modifier = Modifier.weight(1f)) {
-                                                                Text(
-                                                                    text = themeTitle,
-                                                                    style = MaterialTheme.typography.bodySmall,
-                                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                                                    color = Color(0xFFF4F4F5),
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis
-                                                                )
-                                                                if (themeNote.isNotBlank()) {
-                                                                    Text(
-                                                                        text = themeNote,
-                                                                        fontSize = 10.sp,
-                                                                        lineHeight = 12.sp,
-                                                                        color = Color(0xFFA1A1AA),
-                                                                        maxLines = 1,
-                                                                        overflow = TextOverflow.Ellipsis
-                                                                    )
-                                                                }
-                                                            }
-                                                            if (isSelected) {
-                                                                Spacer(modifier = Modifier.width(4.dp))
-                                                                Icon(
-                                                                    imageVector = Icons.Default.CheckCircle,
-                                                                    contentDescription = null,
-                                                                    tint = MaterialTheme.colorScheme.primary,
-                                                                    modifier = Modifier.size(18.dp)
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                if (rowThemes.size == 1) {
-                                                    Spacer(modifier = Modifier.weight(1f))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        item {
-                            Column(
-                                modifier = Modifier
-                                    .studioElement("settings_accent_card")
-                                    .fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(if (isEn) "Accent Color Palette" else "Палитра акцентных цветов", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                        Text(if (isEn) "Select UI accent or set custom HEX code" else "Выберите акцент интерфейса или задайте свой HEX код", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    FilledTonalButton(
-                                        onClick = { showCustomHexDialog = true },
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Icon(Icons.Default.Colorize, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("HEX", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                val selectedPreset = AccentPresetDetails.find { it.colorLong == settings.accentColorLong }
-                                if (selectedPreset != null) {
-                                    Text(
-                                        text = "${selectedPreset.name} · ${if (isEn) selectedPreset.noteEn else selectedPreset.noteRu}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(bottom = 8.dp)
-                                    )
-                                }
-
-                                // 10 clean accent swatches in 2 symmetrical rows of 5
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    AccentPresetDetails.chunked(5).forEach { rowPresets ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            rowPresets.forEach { preset ->
-                                                val isSelected = settings.accentColorLong == preset.colorLong
-                                                val localizedName = localizeAccentName(preset.name, isEn)
-                                                val swatchColor = Color(preset.colorLong)
-                                                val checkTint = if (swatchColor.red * 0.299 + swatchColor.green * 0.587 + swatchColor.blue * 0.114 > 0.55) {
-                                                    Color(preset.buttonTextLong)
-                                                } else {
-                                                    Color.White
-                                                }
-                                                Column(
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .clickable { onUpdateSettings(settings.copy(accentColorLong = preset.colorLong)) }
-                                                        .padding(vertical = 4.dp)
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(38.dp)
-                                                            .clip(CircleShape)
-                                                            .background(swatchColor)
-                                                            .then(
-                                                                if (isSelected) Modifier.border(
-                                                                    BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface),
-                                                                    CircleShape
-                                                                ) else Modifier
-                                                            ),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        if (isSelected) {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Check,
-                                                                contentDescription = null,
-                                                                tint = checkTint,
-                                                                modifier = Modifier.size(19.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                    Spacer(modifier = Modifier.height(4.dp))
-                                                    Text(
-                                                        text = localizedName,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontSize = 10.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                }
-                                            }
-                                            if (rowPresets.size < 5) {
-                                                repeat(5 - rowPresets.size) {
-                                                    Spacer(modifier = Modifier.weight(1f))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        item {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                        }
-                    } // close appearanceSubTab == general
-                    
-                    if (appearanceSubTab == "chats") {
-                        item {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp)
-                            ) {
-                                Text(if (isEn) "Chat Interface" else "Интерфейс чата", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.height(6.dp))
-                                
-                                val interfaceOptions = listOf(
-                                    "classic" to (if (isEn) "Classic" else "Классика"),
-                                    "deepseek" to "DeepSeek",
-                                    "gemini" to "Gemini",
-                                    "characterai" to "Character AI",
-                                    "janitorai" to "Janitor AI"
-                                )
-                                
-                                interfaceOptions.forEach { (key, label) ->
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (settings.chatInterfaceTheme == key) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent,
-                                        border = BorderStroke(1.dp, if (settings.chatInterfaceTheme == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 3.dp)
-                                            .clickable { onUpdateSettings(settings.copy(chatInterfaceTheme = key)) }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            RadioButton(
-                                                selected = settings.chatInterfaceTheme == key,
-                                                onClick = { onUpdateSettings(settings.copy(chatInterfaceTheme = key)) }
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(label, style = MaterialTheme.typography.bodyMedium)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        item {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                        }
-
-                        item {
-                            Text(if (isEn) "Font Size" else "Размер шрифта", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (isEn) "Message font size: ${settings.fontSizeSp} sp" else "Шрифт сообщений: ${settings.fontSizeSp} sp",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilledTonalIconButton(
-                                        onClick = { if (settings.fontSizeSp > 12) onUpdateSettings(settings.copy(fontSizeSp = settings.fontSizeSp - 1)) }
-                                    ) {
-                                        Text("A-", fontWeight = FontWeight.Bold)
-                                    }
-                                    FilledTonalIconButton(
-                                        onClick = { if (settings.fontSizeSp < 24) onUpdateSettings(settings.copy(fontSizeSp = settings.fontSizeSp + 1)) }
-                                    ) {
-                                        Text("A+", fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                        item {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                        }
-
-                        item {
-                            Column(
-                                modifier = Modifier
-                                    .studioElement("settings_chat_view_card")
-                                    .fillMaxWidth()
-                            ) {
-                                Text(if (isEn) "Dialogue Style" else "Стиль диалогов", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(
-                                        "bubbles" to (if (isEn) "Message Bubbles" else "Пузыри сообщений"),
-                                        "novel" to (if (isEn) "Novel Scenario" else "Литературный сценарий")
-                                    ).forEach { (styleKey, label) ->
-                                        FilterChip(
-                                            modifier = Modifier.weight(1f),
-                                            selected = settings.bubbleStyle == styleKey,
-                                            onClick = { onUpdateSettings(settings.copy(bubbleStyle = styleKey)) },
-                                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp) },
-                                            shape = RoundedCornerShape(8.dp)
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(if (isEn) "Chat Avatars" else "Аватарки в чате", fontWeight = FontWeight.Bold)
-                                        Text(if (isEn) "Display avatars next to character messages" else "Отображать аватарки возле сообщений персонажа", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Switch(
-                                        checked = settings.showAvatarInChat,
-                                        onCheckedChange = { onUpdateSettings(settings.copy(showAvatarInChat = it)) }
-                                    )
-                                }
-                            }
-                        }
-
-                        // Literary (Novel) Mode Customization Section
-                        if (settings.bubbleStyle == "novel") {
-                            item {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Text(
-                                            text = if (isEn) "📖 Novel Scenario Settings" else "📖 Литературный сценарий: Настройки",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-
-                                        Text(
-                                            text = if (isEn) "Bot text alignment in chat:" else "Выравнивание текста бота в чате:",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            listOf(
-                                                "left" to (if (isEn) "⬅️ Left" else "⬅️ Слева"),
-                                                "center" to (if (isEn) "↔️ Center" else "↔️ Посередине"),
-                                                "right" to (if (isEn) "➡️ Right" else "➡️ Справа")
-                                            ).forEach { (alignKey, alignLabel) ->
-                                                FilterChip(
-                                                    modifier = Modifier.weight(1f),
-                                                    selected = settings.novelTextAlignment == alignKey,
-                                                    onClick = { onUpdateSettings(settings.copy(novelTextAlignment = alignKey)) },
-                                                    label = { Text(alignLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp) },
-                                                    shape = RoundedCornerShape(8.dp)
-                                                )
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-                                        Spacer(modifier = Modifier.height(8.dp))
-
-                                        Text(
-                                            text = if (isEn) "Dialogue Separator Line" else "Полосочка-разделитель реплик",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Text(
-                                            text = if (isEn) "Customize dividing line between messages" else "Кастомизация разделительной линии между репликами",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(if (isEn) "Show divider line" else "Отображать полосочку", fontWeight = FontWeight.Medium, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                                        Switch(
-                                            checked = settings.novelDividerEnabled,
-                                            onCheckedChange = { onUpdateSettings(settings.copy(novelDividerEnabled = it)) }
-                                        )
-                                    }
-
-                                    if (settings.novelDividerEnabled) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-
-                                        // Width %
-                                        Text(
-                                            text = if (isEn) "Line width: ${settings.novelDividerWidthPercent}%" else "Ширина полосы: ${settings.novelDividerWidthPercent}%",
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                        Slider(
-                                            value = settings.novelDividerWidthPercent.toFloat(),
-                                            onValueChange = { onUpdateSettings(settings.copy(novelDividerWidthPercent = it.toInt())) },
-                                            valueRange = 10f..100f,
-                                            steps = 17
-                                        )
-
-                                        // Thickness dp
-                                        Text(
-                                            text = if (isEn) "Line thickness: ${settings.novelDividerThicknessDp} dp" else "Толщина полосы: ${settings.novelDividerThicknessDp} dp",
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                        Slider(
-                                            value = settings.novelDividerThicknessDp.toFloat(),
-                                            onValueChange = { onUpdateSettings(settings.copy(novelDividerThicknessDp = it.toInt())) },
-                                            valueRange = 1f..5f,
-                                            steps = 3
-                                        )
-
-                                        // Alpha %
-                                        Text(
-                                            text = if (isEn) "Opacity: ${(settings.novelDividerAlpha * 100).toInt()}%" else "Прозрачность: ${(settings.novelDividerAlpha * 100).toInt()}%",
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                        Slider(
-                                            value = settings.novelDividerAlpha,
-                                            onValueChange = { onUpdateSettings(settings.copy(novelDividerAlpha = it)) },
-                                            valueRange = 0.1f..1.0f
-                                        )
-
-                                        // Color Presets
-                                        Text(if (isEn) "Divider color" else "Цвет полосочки", style = MaterialTheme.typography.labelMedium)
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        val colorPresets = if (isEn) listOf(
-                                            "#FFFFFF" to "White",
-                                            "#D0BCFF" to "Accent",
-                                            "#FFD54F" to "Gold",
-                                            "#B0BEC5" to "Gray",
-                                            "#80CBC4" to "Turquoise",
-                                            "#F48FB1" to "Pink"
-                                        ) else listOf(
-                                            "#FFFFFF" to "Белый",
-                                            "#D0BCFF" to "Акцент",
-                                            "#FFD54F" to "Золотой",
-                                            "#B0BEC5" to "Серый",
-                                            "#80CBC4" to "Бирюза",
-                                            "#F48FB1" to "Розовый"
-                                        )
-                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            items(colorPresets.size) { idx ->
-                                                val (hex, name) = colorPresets[idx]
-                                                val isSelected = settings.novelDividerColorHex.equals(hex, ignoreCase = true)
-                                                FilterChip(
-                                                    selected = isSelected,
-                                                    onClick = { onUpdateSettings(settings.copy(novelDividerColorHex = hex)) },
-                                                    label = { Text(name, fontSize = 11.sp) },
-                                                    shape = RoundedCornerShape(6.dp)
-                                                )
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        // Live Mini-Preview of Divider
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .background(Color.Black.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-                                                .padding(vertical = 12.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            val parsedColor = try {
-                                                Color(android.graphics.Color.parseColor(settings.novelDividerColorHex))
-                                            } catch (_: Exception) { Color.White }
-
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth(settings.novelDividerWidthPercent / 100f)
-                                                    .height(settings.novelDividerThicknessDp.dp)
-                                                    .background(
-                                                        color = parsedColor.copy(alpha = settings.novelDividerAlpha),
-                                                        shape = RoundedCornerShape(2.dp)
-                                                    )
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-
-                        item {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                        }
-
-                        item {
-                            Text(if (isEn) "Chat Scroll Animation" else "Анимация прокрутки чата", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(if (isEn) "Auto-scroll effect and animation to new messages" else "Эффект авто-прокрутки и перемещения к новым сообщениям", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            val scrollAnimations = listOf(
-                                "spring" to (if (isEn) "🌸 Smooth Spring (Recommended)" else "🌸 Плавная пружина (Spring / Рекомендуется)"),
-                                "bounce" to (if (isEn) "⚡ Bouncy Spring" else "⚡ Упругий отскок (Bouncy)"),
-                                "cinematic" to (if (isEn) "🎬 Cinematic Glide" else "🎬 Кинематографичная (Cinematic glide)"),
-                                "instant" to (if (isEn) "🚀 Instant (No Animation)" else "🚀 Без анимации (Мгновенный переход)")
-                            )
-
-                            scrollAnimations.forEach { (key, label) ->
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (settings.chatScrollAnimation == key) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (settings.chatScrollAnimation == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 3.dp)
-                                        .clickable { onUpdateSettings(settings.copy(chatScrollAnimation = key)) }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        RadioButton(
-                                            selected = settings.chatScrollAnimation == key,
-                                            onClick = { onUpdateSettings(settings.copy(chatScrollAnimation = key)) }
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(label, style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                }
-                            }
-                        }
-                    } // close appearanceSubTab == chats
-
-                    if (appearanceSubTab == "general") {
-                        
                     // 5. Interface Animation Settings Card
                     item {
                         Surface(
@@ -3075,8 +2052,8 @@ fun AppSettingsScreen(
                                 Spacer(modifier = Modifier.height(6.dp))
 
                                 listOf(
-                                    "spring" to (if (isEn) "🎨 Smooth Spring Effect" else "🎨 Плавный пружинный эффект"),
-                                    "instant" to (if (isEn) "⚡ Instant Switch Without Animation" else "⚡ Мгновенное переключение без анимации")
+                                    "spring" to (if (isEn) "Smooth Spring" else "Плавная пружина"),
+                                    "instant" to (if (isEn) "Instant Switch" else "Мгновенно")
                                 ).forEach { (key, label) ->
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -3095,152 +2072,812 @@ fun AppSettingsScreen(
                                     }
                                 }
 
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                        }
+                    }
+                }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                        Text(
-                                            text = if (isEn) "Show Navigation Bar (Hotbar)" else "Отображать панель навигации (хотбар)",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = if (isEn) "Show or hide bottom floating navigation bar" else "Включить или скрыть нижнюю плавающую панель переключения разделов",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Switch(
-                                        checked = settings.isHotbarVisible,
-                                        onCheckedChange = { onUpdateSettings(settings.copy(isHotbarVisible = it)) }
+                    } else if (appearanceSubTab == "elements") {
+                item(key = "section_appearance_fonts_and_glass") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            // Typography / Fonts Section
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.TextFields, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(if (isEn) "App Fonts:" else "Шрифты приложения:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(AvailableBaseFonts) { fontOpt ->
+                                    val isSelected = settings.fontFamilyChoice == fontOpt.id
+                                    val fontName = if (isEn) {
+                                        when (fontOpt.id) {
+                                            "system" -> "System (Default)"
+                                            "montserrat" -> "Montserrat (Modern Sans)"
+                                            "playfair" -> "Playfair Display (Serif)"
+                                            "roboto_mono" -> "Roboto Mono (Monospace)"
+                                            "serif" -> "Serif (Classic)"
+                                            "sans_serif" -> "Sans-Serif"
+                                            else -> fontOpt.nameRu
+                                        }
+                                    } else fontOpt.nameRu
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { onUpdateSettings(settings.copy(fontFamilyChoice = fontOpt.id)) },
+                                        label = { Text(fontName, fontSize = 11.sp, fontFamily = fontOpt.fontFamily) },
+                                        leadingIcon = if (isSelected) {
+                                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                        } else null,
+                                        shape = RoundedCornerShape(8.dp)
                                     )
                                 }
+                            }
 
-                                if (settings.verityUnlocked || settings.easterEggCode.trim().removePrefix("#").equals("VERITY", ignoreCase = true)) {
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                            Text(
-                                                text = if (isEn) "Verity Emoji Button (😊) in Hotbar" else "Кнопка со смайликом Верити (😊) в хотбаре",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            Text(
-                                                text = if (isEn) "Show or hide quick button to #VERITY game in hotbar" else "Показывать или скрывать кнопку быстрого перехода в игру #VERITY в хотбаре",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            val isCustomFont = settings.fontFamilyChoice == "custom"
+                            FilledTonalButton(
+                                onClick = { fontFilePicker.launch("*/*") },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (settings.customFontName.isNotBlank()) {
+                                        if (isEn) "Imported: ${settings.customFontName} (Change .TTF)" else "Импортирован: ${settings.customFontName} (Сменить .TTF)"
+                                    } else {
+                                        if (isEn) "➕ Import Custom Font (.ttf / .otf)" else "➕ Импортировать свой шрифт (.ttf / .otf)"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+
+                            if (settings.customFontName.isNotBlank() && !isCustomFont) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = { onUpdateSettings(settings.copy(fontFamilyChoice = "custom")) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(if (isEn) "Activate ${settings.customFontName}" else "Активировать ${settings.customFontName}", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "section_icon_packs") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Category, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = if (isEn) "Icon Pack Style" else "Набор иконок",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = if (isEn) "Change icon appearance across the entire interface" else "Стиль иконок во всём интерфейсе приложения",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            val emojiDownloads by com.example.ui.components.EmojiPackManager.downloadProgress.collectAsState()
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                com.example.ui.components.EmojiPackManager.AVAILABLE_PACKS.forEach { pack ->
+                                    val isSelected = settings.iconPack == pack.id
+                                    val title = if (isEn) pack.nameEn else pack.nameRu
+                                    val desc = if (isEn) pack.descEn else pack.descRu
+                                    val progress = emojiDownloads[pack.id]
+                                    val isOfflineReady = remember(pack.id, progress) {
+                                        if (pack.supportsDownload) com.example.ui.components.EmojiPackManager.isPackDownloaded(context, pack.id) else true
+                                    }
+
+                                    val selectAndDownload = {
+                                        onUpdateSettings(settings.copy(iconPack = pack.id))
+                                        if (pack.supportsDownload && !isOfflineReady && progress == null) {
+                                            com.example.ui.components.EmojiPackManager.downloadPack(context, pack.id)
                                         }
-                                        Switch(
-                                            checked = settings.showVerityInHotbar,
-                                            onCheckedChange = { show ->
-                                                onUpdateSettings(
-                                                    settings.copy(
-                                                        verityUnlocked = true,
-                                                        showVerityInHotbar = show,
-                                                        isHotbarVisible = if (show) true else settings.isHotbarVisible
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                        border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { selectAndDownload() }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            RadioButton(
+                                                selected = isSelected,
+                                                onClick = { selectAndDownload() }
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                                    // Живое превью стиля
+                                                    CompositionLocalProvider(com.example.ui.components.LocalIconPack provides pack.id) {
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                            com.example.ui.components.AdaptiveUiIcon("💬", size = 16.dp)
+                                                            com.example.ui.components.AdaptiveUiIcon("🤖", size = 16.dp)
+                                                            com.example.ui.components.AdaptiveUiIcon("🎨", size = 16.dp)
+                                                            com.example.ui.components.AdaptiveUiIcon("⚙️", size = 16.dp)
+                                                        }
+                                                    }
+                                                }
+                                                Text(desc, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                                                if (pack.supportsDownload) {
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    if (progress != null) {
+                                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            LinearProgressIndicator(
+                                                                progress = { progress },
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .height(4.dp)
+                                                                    .clip(RoundedCornerShape(2.dp)),
+                                                                color = MaterialTheme.colorScheme.primary,
+                                                            )
+                                                            Text(
+                                                                if (isEn) "Downloading for offline... ${(progress * 100).toInt()}%" else "Скачивание в память... ${(progress * 100).toInt()}%",
+                                                                fontSize = 10.5.sp,
+                                                                color = MaterialTheme.colorScheme.primary
+                                                            )
+                                                        }
+                                                    } else if (isOfflineReady) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                            Icon(Icons.Default.CloudDone, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                                                            Text(
+                                                                if (isEn) "Saved to memory (works offline)" else "Сохранено в память (работает оффлайн)",
+                                                                fontSize = 10.5.sp,
+                                                                color = MaterialTheme.colorScheme.primary
+                                                            )
+                                                        }
+                                                    } else {
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                            Icon(Icons.Default.CloudDownload, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                                                            Text(
+                                                                if (isEn) "Downloads automatically on selection" else "Скачается автоматически при выборе",
+                                                                fontSize = 10.5.sp,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (pack.supportsDownload && isOfflineReady && progress == null) {
+                                                IconButton(
+                                                    onClick = {
+                                                        com.example.ui.components.EmojiPackManager.downloadPack(context, pack.id, force = true)
+                                                    },
+                                                    modifier = Modifier.size(28.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Refresh,
+                                                        contentDescription = if (isEn) "Re-download pack" else "Обновить пак",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                                        modifier = Modifier.size(16.dp)
                                                     )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+
+                item(key = "section_app_launcher_icon") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Apps, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = if (isEn) "App Launcher Icon" else "Иконка приложения",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = if (isEn) "Choose default or original launcher icon" else "Выбирайте новую по умолчанию или исходную иконку",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                // 1. Classic Icon (Default / Original)
+                                val isClassic = settings.appIconStyle != "new"
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isClassic) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                    border = BorderStroke(if (isClassic) 2.dp else 1.dp, if (isClassic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            onUpdateSettings(settings.copy(appIconStyle = "classic"))
+                                            com.example.util.AppIconHelper.applyLauncherIcon(context, "classic")
+                                        }
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = Color(0xFFEBEBF0),
+                                            border = BorderStroke(1.dp, Color(0xFFD0D0D8)),
+                                            modifier = Modifier.size(52.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Image(
+                                                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                                                    contentDescription = "Classic Icon",
+                                                    modifier = Modifier.size(38.dp)
                                                 )
                                             }
+                                        }
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = if (isEn) "Classic (Default)" else "Исходная (По умолчанию)",
+                                            fontWeight = if (isClassic) FontWeight.Bold else FontWeight.Normal,
+                                            fontSize = 11.5.sp,
+                                            color = if (isClassic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
+                                        Text(
+                                            text = if (isEn) "Original 'U' frame" else "Фирменная 'U'",
+                                            fontSize = 9.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
+                                    }
+                                }
+
+                                // 2. New Icon (Optional: File with X)
+                                val isNew = settings.appIconStyle == "new"
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isNew) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                    border = BorderStroke(if (isNew) 2.dp else 1.dp, if (isNew) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            onUpdateSettings(settings.copy(appIconStyle = "new"))
+                                            com.example.util.AppIconHelper.applyLauncherIcon(context, "new")
+                                        }
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = Color.White,
+                                            border = BorderStroke(1.dp, Color(0xFFE0E0E0)),
+                                            modifier = Modifier.size(52.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Image(
+                                                    painter = painterResource(R.drawable.ic_launcher_new_foreground),
+                                                    contentDescription = "New Icon",
+                                                    modifier = Modifier.size(38.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = if (isEn) "New Icon" else "Новая иконка",
+                                            fontWeight = if (isNew) FontWeight.Bold else FontWeight.Normal,
+                                            fontSize = 11.5.sp,
+                                            color = if (isNew) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
+                                        Text(
+                                            text = if (isEn) "File with X on white" else "Документ с крестиком",
+                                            fontSize = 9.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                         )
                                     }
                                 }
                             }
                         }
                     }
+                }
 
-                        // Adaptive Accent Tinting for Avatars & Banners
-                        item(key = "section_appearance_tinting") {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                            Text(
-                                                text = if (isFemboy) "🎨 Тонирование аватарок под цвет темы" else if (isEn) "Adaptive Accent Tinting" else "Тонирование аватарок под цвет темы",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = if (isFemboy) "Аватарки ботиков, баннеры и рамочки слегка подкрашиваются в цвет выбранной темы (uwu)" else if (isEn) "Slightly tints bot avatars, banners, and frames in your active theme accent color" else "Аватарки ботов, баннеры и рамки слегка подкрашиваются в выбранный акцентный цвет темы",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Text(
-                                            text = "${(settings.accentTintIntensity * 100).toInt()}%",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
 
-                                    Spacer(modifier = Modifier.height(8.dp))
+                // 2. App Icons in Different Colors
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.AppShortcut, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(if (isEn) "App Icon Variants" else "Варианты иконки приложения", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                    Text(if (isEn) "Choose app icon color and style" else "Выберите цвет и стиль значка приложения", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
 
-                                    Slider(
-                                        value = settings.accentTintIntensity,
-                                        onValueChange = { onUpdateSettings(settings.copy(accentTintIntensity = it)) },
-                                        valueRange = 0.0f..0.40f,
-                                        steps = 7
-                                    )
+                            Spacer(modifier = Modifier.height(12.dp))
 
-                                    // Live Interactive Preview of Tinting
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            AvatarImage(
-                                                uri = activePersona?.avatarUri ?: "drawable://avatar_app_dark",
-                                                contentDescription = null,
-                                                size = 48.dp,
-                                                accentTintIntensity = settings.accentTintIntensity,
-                                                accentColor = MaterialTheme.colorScheme.primary
-                                            )
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column {
-                                                Text(
-                                                    text = if (isFemboy) "Предпросмотр тонирования (uwu)" else if (isEn) "Tinting Live Preview" else "Предпросмотр тонирования",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Text(
-                                                    text = if (isEn) "Live theme accent overlay effect" else "Наглядный эффект подкраски под тему",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                            val iconVariants = listOf(
+                                Triple("purple", if (isEn) "Purple Neon" else "Фиолетовый Неон", Color(0xFFC084FC)),
+                                Triple("cyan", if (isEn) "Cyber Cyan" else "Кибер Циан", Color(0xFF00F0FF)),
+                                Triple("pink", if (isEn) "Sakura Pink" else "Сакура Розовый", Color(0xFFF472B6)),
+                                Triple("emerald", if (isEn) "Emerald Jade" else "Изумрудный Нефрит", Color(0xFF34D399)),
+                                Triple("crimson", if (isEn) "Royal Ruby" else "Королевский Рубин", Color(0xFFFB7185)),
+                                Triple("gold", if (isEn) "Imperial Gold" else "Имперское Золото", Color(0xFFF59E0B)),
+                                Triple("dark", if (isEn) "Deep Obsidian" else "Глубокий Обсидиан", Color(0xFF334155)),
+                                Triple("arctic", if (isEn) "Arctic Ice" else "Арктический Лёд", Color(0xFF7DD3FC))
+                            )
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                iconVariants.chunked(2).forEach { rowIcons ->
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        rowIcons.forEach { (id, label, col) ->
+                                            val isSelected = settings.appIconVariant == id
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                                                modifier = Modifier.weight(1f).clickable { onUpdateSettings(settings.copy(appIconVariant = id)) }
+                                            ) {
+                                                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Box(
+                                                        modifier = Modifier.size(28.dp).clip(CircleShape).background(col),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(label, fontSize = 11.5.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, modifier = Modifier.weight(1f))
+                                                    if (isSelected) {
+                                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
+                }
 
+
+                // Controls Style: Classic vs Material 3 Expressive
+                item(key = "section_appearance_button_shapes") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Category, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = if (isFemboy) "Элементы управления (uwu)" else if (isEn) "Controls Style" else "Элементы управления",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (isEn) "Choose between Classic buttons or Material 3 Expressive scalloped shapes" else "Выберите стиль кнопок: Классический или Material 3 Expressive",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            // Style Selector Chips
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val isClassic = settings.controlStyle != "material3"
+                                FilterChip(
+                                    selected = isClassic,
+                                    onClick = { onUpdateSettings(settings.copy(controlStyle = "classic")) },
+                                    label = { Text(if (isEn) "Classic" else "Классический", fontSize = 12.sp) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilterChip(
+                                    selected = !isClassic,
+                                    onClick = { onUpdateSettings(settings.copy(controlStyle = "material3")) },
+                                    label = { Text(if (isEn) "Material 3 Expressive" else "Material 3 Expressive", fontSize = 12.sp) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FilterChip(
+                                selected = settings.liquidGlassEnabled,
+                                onClick = {
+                                    val next = !settings.liquidGlassEnabled
+                                    onUpdateSettings(
+                                        settings.copy(
+                                            liquidGlassEnabled = next,
+                                            glassmorphismEnabled = if (next) true else settings.glassmorphismEnabled
+                                        )
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = if (isEn) "Liquid Glass" else "Режим Liquid Glass",
+                                        fontSize = 12.sp
+                                    )
+                                },
+                                leadingIcon = if (settings.liquidGlassEnabled) {
+                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if (settings.controlStyle == "material3") {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Text(
+                                    text = if (isEn) "Scalloped Shape Presets" else "Пресеты фигурных кнопок",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                // Presets Row
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    val presets = listOf(
+                                        ("cookie" to (if (isEn) "Cookie 🍪" else "Печенька 🍪")),
+                                        ("sun" to (if (isEn) "Sun ☀️" else "Солнце ☀️")),
+                                        ("flower" to (if (isEn) "Flower 🌸" else "Цветок 🌸")),
+                                        ("clover" to (if (isEn) "Clover 🍀" else "Клевер 🍀")),
+                                        ("circle" to (if (isEn) "Circle ⚪" else "Круг ⚪"))
+                                    )
+                                    items(presets) { (presetKey, presetLabel) ->
+                                        val isSelected = settings.buttonShapePreset == presetKey
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = {
+                                                val (waves, depth) = when (presetKey) {
+                                                    "cookie" -> 12 to 0.06f
+                                                    "sun" -> 8 to 0.08f
+                                                    "flower" -> 6 to 0.10f
+                                                    "clover" -> 4 to 0.12f
+                                                    "circle" -> 12 to 0.00f
+                                                    else -> 12 to 0.06f
+                                                }
+                                                onUpdateSettings(
+                                                    settings.copy(
+                                                        buttonShapePreset = presetKey,
+                                                        buttonShapeWaves = waves,
+                                                        buttonShapeDepthPercent = depth
+                                                    )
+                                                )
+                                            },
+                                            label = { Text(presetLabel, fontSize = 11.5.sp) },
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                // Waves Slider
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isEn) "Waves Count: ${settings.buttonShapeWaves}" else "Количество волн: ${settings.buttonShapeWaves}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Slider(
+                                    value = settings.buttonShapeWaves.toFloat(),
+                                    onValueChange = {
+                                        onUpdateSettings(settings.copy(buttonShapePreset = "custom", buttonShapeWaves = it.toInt()))
+                                    },
+                                    valueRange = 3f..20f,
+                                    steps = 16
+                                )
+
+                                // Depth Slider
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isEn) "Wave Depth: ${(settings.buttonShapeDepthPercent * 100).toInt()}%" else "Глубина волны: ${(settings.buttonShapeDepthPercent * 100).toInt()}%",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Slider(
+                                    value = settings.buttonShapeDepthPercent,
+                                    onValueChange = {
+                                        onUpdateSettings(settings.copy(buttonShapePreset = "custom", buttonShapeDepthPercent = it))
+                                    },
+                                    valueRange = 0.0f..0.22f
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                // Live Scalloped Button Preview
+                                Text(
+                                    text = if (isEn) "Live Scalloped Button Preview:" else "Живой предпросмотр формы кнопки:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val scallopedShape = com.example.ui.components.WavyScallopedShape(settings.buttonShapeWaves, settings.buttonShapeDepthPercent)
+                                    Surface(
+                                        shape = scallopedShape,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(52.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Default.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = scallopedShape,
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        modifier = Modifier.size(52.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Default.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(22.dp))
+                                        }
+                                    }
+
+                                    Button(
+                                        onClick = {},
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(if (isEn) "Demo Button" else "Демо кнопка", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "section_appearance_hotbar") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = if (isEn) "Show Navigation Bar (Hotbar)" else "Отображать панель навигации (хотбар)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = if (isEn) "Show or hide bottom floating navigation bar" else "Включить или скрыть нижнюю плавающую панель переключения разделов",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.isHotbarVisible,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(isHotbarVisible = it)) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "section_language") {
+                    Text(
+                        text = com.example.util.tr("settings_language_section", "Язык интерфейса"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Language, contentDescription = null, tint = accentText, modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = com.example.util.tr("settings_language_section", "Язык интерфейса / Localization"),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = com.example.util.tr("settings_language_desc", "Выберите язык приложения, импортируйте или экспортируйте JSON перевода"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            val languages = remember(context) { com.example.util.AppStrings.getAvailableLanguages(context) }
+                            val currentLang = settings.appLanguage
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                languages.forEach { langInfo ->
+                                    val isSelected = currentLang.equals(langInfo.code, ignoreCase = true)
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                        border = BorderStroke(
+                                            if (isSelected) 1.5.dp else 1.dp,
+                                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                onUpdateSettings(settings.copy(appLanguage = langInfo.code))
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(langInfo.iconEmoji, fontSize = 22.sp)
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Column {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            text = langInfo.name,
+                                                            fontWeight = FontWeight.Bold,
+                                                            style = MaterialTheme.typography.bodyMedium
+                                                        )
+                                                        if (isSelected) {
+                                                            Spacer(modifier = Modifier.width(8.dp))
+                                                            Surface(
+                                                                shape = RoundedCornerShape(6.dp),
+                                                                color = MaterialTheme.colorScheme.primary
+                                                            ) {
+                                                                Text(
+                                                                    text = com.example.util.tr("providers_active_badge", "АКТИВЕН"),
+                                                                    fontSize = 9.sp,
+                                                                    fontWeight = FontWeight.ExtraBold,
+                                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = langInfo.description,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+
+                                            RadioButton(
+                                                selected = isSelected,
+                                                onClick = { onUpdateSettings(settings.copy(appLanguage = langInfo.code)) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                    } else {
                         // Boykisser Screen Companion Pet
                         item(key = "section_appearance_boykisser") {
                             Surface(
@@ -3484,225 +3121,725 @@ fun AppSettingsScreen(
                             }
                         }
 
-                // Controls Style: Classic vs Material 3 Expressive
-                item(key = "section_appearance_button_shapes") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Category, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
+
+                        // Halloween Pumpkin Rain Drop Height Setting with Interactive Preview
+                        item {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        ) {
+                                            Text(if (isNewYearActive) "❄️" else "🎃", fontSize = 20.sp)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    if (isNewYearActive) {
+                                                        if (isEn) "Snowfall Settings (New Year)" else "Настройки снегопада (Новый Год)"
+                                                    } else {
+                                                        if (isEn) "Pumpkin Rain Settings (Halloween)" else "Настройки дождя тыковок (Halloween)"
+                                                    },
+                                                    fontWeight = FontWeight.Bold,
+                                                    style = MaterialTheme.typography.bodyMedium
+                                                )
+                                                Text(
+                                                    if (isNewYearActive) {
+                                                        if (isEn) "Drop height and transparency of falling snowflakes on screen" else "Высота падения и прозрачность падающего снега на экране"
+                                                    } else {
+                                                        if (isEn) "Drop height and transparency of falling pumpkins on screen" else "Высота падения и прозрачность падающих тыковок на экране"
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer
+                                            ) {
+                                                Text(
+                                                    "↕ ${(settings.pumpkinRainDropLimit * 100).toInt()}%",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.secondaryContainer
+                                            ) {
+                                                Text(
+                                                    "👁 ${(settings.pumpkinRainAlpha * 100).toInt()}%",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Interactive Mini Phone Screen Preview
                                     Text(
-                                        text = if (isFemboy) "Элементы управления (uwu)" else if (isEn) "Controls Style" else "Элементы управления",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = if (isEn) "Choose between Classic buttons or Material 3 Expressive scalloped shapes" else "Выберите стиль кнопок: Классический или Material 3 Expressive",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        if (isEn) "Interactive falling & opacity preview:" else "Интерактивный предпросмотр падения и прозрачности:",
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                }
-                            }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(180.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color.Black.copy(alpha = 0.4f))
+                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                                    ) {
+                                        // Miniature falling preview (paused during scroll for smooth 60fps list flinging)
+                                        if (isNewYearActive) {
+                                            SnowfallOverlay(
+                                                isActive = !isScrolling,
+                                                dropLimit = settings.pumpkinRainDropLimit,
+                                                snowAlpha = settings.pumpkinRainAlpha,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            HalloweenPumpkinRainOverlay(
+                                                isActive = !isScrolling,
+                                                onBlackPumpkinTapped = {},
+                                                dropLimit = settings.pumpkinRainDropLimit,
+                                                pumpkinAlpha = settings.pumpkinRainAlpha,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
 
-                            // Style Selector Chips
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                val isClassic = settings.controlStyle != "material3"
-                                FilterChip(
-                                    selected = isClassic,
-                                    onClick = { onUpdateSettings(settings.copy(controlStyle = "classic")) },
-                                    label = { Text(if (isEn) "Classic" else "Классический", fontSize = 12.sp) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                FilterChip(
-                                    selected = !isClassic,
-                                    onClick = { onUpdateSettings(settings.copy(controlStyle = "material3")) },
-                                    label = { Text(if (isEn) "Material 3 Expressive ✨" else "Material 3 Expressive ✨", fontSize = 12.sp) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-                            FilterChip(
-                                selected = settings.liquidGlassEnabled,
-                                onClick = {
-                                    val next = !settings.liquidGlassEnabled
-                                    onUpdateSettings(
-                                        settings.copy(
-                                            liquidGlassEnabled = next,
-                                            glassmorphismEnabled = if (next) true else settings.glassmorphismEnabled
-                                        )
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = if (isEn) "💧 Liquid Glass Surface Mode (AndroidLiquidGlass)" else "💧 Режим Liquid Glass (AndroidLiquidGlass)",
-                                        fontSize = 12.sp
-                                    )
-                                },
-                                leadingIcon = if (settings.liquidGlassEnabled) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            if (settings.controlStyle == "material3") {
-                                Spacer(modifier = Modifier.height(14.dp))
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                Text(
-                                    text = if (isEn) "Scalloped Shape Presets" else "Пресеты фигурных кнопок",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                // Presets Row
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    val presets = listOf(
-                                        ("cookie" to (if (isEn) "Cookie 🍪" else "Печенька 🍪")),
-                                        ("sun" to (if (isEn) "Sun ☀️" else "Солнце ☀️")),
-                                        ("flower" to (if (isEn) "Flower 🌸" else "Цветок 🌸")),
-                                        ("clover" to (if (isEn) "Clover 🍀" else "Клевер 🍀")),
-                                        ("circle" to (if (isEn) "Circle ⚪" else "Круг ⚪"))
-                                    )
-                                    items(presets) { (presetKey, presetLabel) ->
-                                        val isSelected = settings.buttonShapePreset == presetKey
-                                        FilterChip(
-                                            selected = isSelected,
-                                            onClick = {
-                                                val (waves, depth) = when (presetKey) {
-                                                    "cookie" -> 12 to 0.06f
-                                                    "sun" -> 8 to 0.08f
-                                                    "flower" -> 6 to 0.10f
-                                                    "clover" -> 4 to 0.12f
-                                                    "circle" -> 12 to 0.00f
-                                                    else -> 12 to 0.06f
-                                                }
-                                                onUpdateSettings(
-                                                    settings.copy(
-                                                        buttonShapePreset = presetKey,
-                                                        buttonShapeWaves = waves,
-                                                        buttonShapeDepthPercent = depth
+                                        // Cutoff boundary line indicator
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .fillMaxHeight(settings.pumpkinRainDropLimit)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .fillMaxWidth()
+                                                    .height(2.dp)
+                                                    .background(
+                                                        Brush.horizontalGradient(
+                                                            listOf(
+                                                                Color.Transparent,
+                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                                                                MaterialTheme.colorScheme.primary,
+                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                                                                Color.Transparent
+                                                            )
+                                                        )
                                                     )
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .offset(y = (-4).dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isEn) "Despawn limit ${(settings.pumpkinRainDropLimit * 100).toInt()}% • Visibility ${(settings.pumpkinRainAlpha * 100).toInt()}%" else "Лимит исчезновения ${(settings.pumpkinRainDropLimit * 100).toInt()}% • Видимость ${(settings.pumpkinRainAlpha * 100).toInt()}%",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
-                                            },
-                                            label = { Text(presetLabel, fontSize = 11.5.sp) },
-                                            shape = RoundedCornerShape(8.dp)
+                                            }
+                                        }
+                                    }
+
+                                    // Drop Height Slider
+                                    Column {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(if (isEn) "Pumpkin Drop Height" else "Высота падения тыковок", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                            Text(if (isEn) "${(settings.pumpkinRainDropLimit * 100).toInt()}% of screen" else "${(settings.pumpkinRainDropLimit * 100).toInt()}% экрана", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        }
+                                        Slider(
+                                            value = settings.pumpkinRainDropLimit,
+                                            onValueChange = { onUpdateSettings(settings.copy(pumpkinRainDropLimit = it)) },
+                                            valueRange = 0.15f..1.0f
                                         )
                                     }
-                                }
 
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                // Waves Slider
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (isEn) "Waves Count: ${settings.buttonShapeWaves}" else "Количество волн: ${settings.buttonShapeWaves}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                                Slider(
-                                    value = settings.buttonShapeWaves.toFloat(),
-                                    onValueChange = {
-                                        onUpdateSettings(settings.copy(buttonShapePreset = "custom", buttonShapeWaves = it.toInt()))
-                                    },
-                                    valueRange = 3f..20f,
-                                    steps = 16
-                                )
-
-                                // Depth Slider
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (isEn) "Wave Depth: ${(settings.buttonShapeDepthPercent * 100).toInt()}%" else "Глубина волны: ${(settings.buttonShapeDepthPercent * 100).toInt()}%",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                                Slider(
-                                    value = settings.buttonShapeDepthPercent,
-                                    onValueChange = {
-                                        onUpdateSettings(settings.copy(buttonShapePreset = "custom", buttonShapeDepthPercent = it))
-                                    },
-                                    valueRange = 0.0f..0.22f
-                                )
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // Live Scalloped Button Preview
-                                Text(
-                                    text = if (isEn) "Live Scalloped Button Preview:" else "Живой предпросмотр формы кнопки:",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val scallopedShape = com.example.ui.components.WavyScallopedShape(settings.buttonShapeWaves, settings.buttonShapeDepthPercent)
-                                    Surface(
-                                        shape = scallopedShape,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(52.dp)
+                                    // Drop Height Presets
+                                    LazyRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                        items(
+                                            listOf(
+                                                (if (isEn) "35% (Top)" else "35% (Верх)") to 0.35f,
+                                                (if (isEn) "55% (Middle)" else "55% (Середина)") to 0.55f,
+                                                (if (isEn) "70% (Above Chat)" else "70% (Над чатом)") to 0.70f,
+                                                (if (isEn) "100% (Screen)" else "100% (Экран)") to 1.0f
+                                            )
+                                        ) { (label, value) ->
+                                            val isSelected = kotlin.math.abs(settings.pumpkinRainDropLimit - value) < 0.04f
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = { onUpdateSettings(settings.copy(pumpkinRainDropLimit = value)) },
+                                                label = { Text(label, fontSize = 11.sp) }
+                                            )
                                         }
                                     }
 
-                                    Surface(
-                                        shape = scallopedShape,
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        modifier = Modifier.size(52.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(22.dp))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+
+                                    // Pumpkin Opacity Slider
+                                    Column {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(if (isEn) "Pumpkin Opacity (Visibility)" else "Прозрачность тыковок (Видимость)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                            Text("${(settings.pumpkinRainAlpha * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                         }
+                                        Slider(
+                                            value = settings.pumpkinRainAlpha,
+                                            onValueChange = { onUpdateSettings(settings.copy(pumpkinRainAlpha = it)) },
+                                            valueRange = 0.10f..1.0f
+                                        )
                                     }
 
-                                    Button(
-                                        onClick = {},
-                                        shape = RoundedCornerShape(50),
-                                        modifier = Modifier.weight(1f)
+                                    // Pumpkin Opacity Presets
+                                    LazyRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(if (isEn) "Demo Button" else "Демо кнопка", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        items(
+                                            listOf(
+                                                (if (isEn) "20% (Background)" else "20% (Фон)") to 0.20f,
+                                                (if (isEn) "45% (Standard)" else "45% (Стандарт)") to 0.45f,
+                                                (if (isEn) "75% (Bright)" else "75% (Ярко)") to 0.75f,
+                                                (if (isEn) "100% (Max)" else "100% (Макс)") to 1.0f
+                                            )
+                                        ) { (label, value) ->
+                                            val isSelected = kotlin.math.abs(settings.pumpkinRainAlpha - value) < 0.04f
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = { onUpdateSettings(settings.copy(pumpkinRainAlpha = value)) },
+                                                label = { Text(label, fontSize = 11.sp) }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-                } // End of appearanceSubTab == general
-                }
 
-                // Dedicated Wallpapers Management Section (Обои)
+                // 2. Чаты (Стиль переписки + Обои и глубина)
                 if (activeCategorySection == null || activeCategorySection == 2) {
+                        item {
+                            Text(
+                                text = if (isEn) "CHAT INTERFACE" else "ИНТЕРФЕЙС ЧАТА",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = secondaryLabel,
+                                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = cardBg,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                val interfaceOptions = listOf(
+                                    "classic" to (if (isEn) "Classic" else "Классика"),
+                                    "deepseek" to "DeepSeek",
+                                    "gemini" to "Gemini",
+                                    "characterai" to "Character AI",
+                                    "janitorai" to "Janitor AI"
+                                )
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    interfaceOptions.forEachIndexed { idx, (key, label) ->
+                                        val isSelected = settings.chatInterfaceTheme == key
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onUpdateSettings(settings.copy(chatInterfaceTheme = key)) }
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp),
+                                                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                                                color = primaryLabel
+                                            )
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = accentText,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        if (idx < interfaceOptions.lastIndex) {
+                                            HorizontalDivider(
+                                                thickness = 0.5.dp,
+                                                color = hairlineBorder,
+                                                modifier = Modifier.padding(start = 16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = cardBg,
+                                modifier = Modifier
+                                    .studioElement("settings_chat_view_card")
+                                    .fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    // Font size row
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (isEn) "Font size · ${settings.fontSizeSp} sp" else "Размер шрифта · ${settings.fontSizeSp} sp",
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp),
+                                            color = primaryLabel,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(elevatedBg)
+                                                    .clickable { if (settings.fontSizeSp > 12) onUpdateSettings(settings.copy(fontSizeSp = settings.fontSizeSp - 1)) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text("A-", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = primaryLabel)
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(elevatedBg)
+                                                    .clickable { if (settings.fontSizeSp < 24) onUpdateSettings(settings.copy(fontSizeSp = settings.fontSizeSp + 1)) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text("A+", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = primaryLabel)
+                                            }
+                                        }
+                                    }
+
+                                    HorizontalDivider(thickness = 0.5.dp, color = hairlineBorder, modifier = Modifier.padding(start = 16.dp))
+
+                                    // Dialogue style segmented row
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isEn) "Dialogue style" else "Стиль диалогов",
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp),
+                                            color = primaryLabel
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = elevatedBg,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(3.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                listOf(
+                                                    "bubbles" to (if (isEn) "Bubbles" else "Пузыри"),
+                                                    "novel" to (if (isEn) "Novel" else "Литературный")
+                                                ).forEach { (styleKey, label) ->
+                                                    val selected = settings.bubbleStyle == styleKey
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = if (selected) cardBg else Color.Transparent,
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .clickable { onUpdateSettings(settings.copy(bubbleStyle = styleKey)) }
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier.padding(vertical = 7.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = label,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                                color = if (selected) primaryLabel else secondaryLabel
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    HorizontalDivider(thickness = 0.5.dp, color = hairlineBorder, modifier = Modifier.padding(start = 16.dp))
+
+                                    // Chat avatars switch row
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                            Text(if (isEn) "Chat avatars" else "Аватарки в чате", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp), color = primaryLabel)
+                                            Text(if (isEn) "Next to character messages" else "Рядом с репликами персонажа", style = MaterialTheme.typography.bodySmall, color = secondaryLabel)
+                                        }
+                                        Switch(
+                                            checked = settings.showAvatarInChat,
+                                            onCheckedChange = { onUpdateSettings(settings.copy(showAvatarInChat = it)) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Literary (Novel) Mode Customization Section
+                        if (settings.bubbleStyle == "novel") {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = cardBg,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        Text(
+                                            text = if (isEn) "Novel Scenario" else "Литературный режим",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = primaryLabel
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+
+                                        Text(
+                                            text = if (isEn) "Text alignment" else "Выравнивание текста",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = secondaryLabel
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = elevatedBg,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(3.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                listOf(
+                                                    "left" to (if (isEn) "Left" else "Слева"),
+                                                    "center" to (if (isEn) "Center" else "По центру"),
+                                                    "right" to (if (isEn) "Right" else "Справа")
+                                                ).forEach { (alignKey, alignLabel) ->
+                                                    val selected = settings.novelTextAlignment == alignKey
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = if (selected) cardBg else Color.Transparent,
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .clickable { onUpdateSettings(settings.copy(novelTextAlignment = alignKey)) }
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier.padding(vertical = 7.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = alignLabel,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                                color = if (selected) primaryLabel else secondaryLabel
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        HorizontalDivider(thickness = 0.5.dp, color = hairlineBorder)
+                                        Spacer(modifier = Modifier.height(10.dp))
+
+                                        Text(
+                                            text = if (isEn) "Separator line" else "Разделитель реплик",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = primaryLabel
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(if (isEn) "Show divider line" else "Отображать полосочку", fontWeight = FontWeight.Medium, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                                        Switch(
+                                            checked = settings.novelDividerEnabled,
+                                            onCheckedChange = { onUpdateSettings(settings.copy(novelDividerEnabled = it)) }
+                                        )
+                                    }
+
+                                    if (settings.novelDividerEnabled) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+
+                                        // Width %
+                                        Text(
+                                            text = if (isEn) "Line width: ${settings.novelDividerWidthPercent}%" else "Ширина полосы: ${settings.novelDividerWidthPercent}%",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                        Slider(
+                                            value = settings.novelDividerWidthPercent.toFloat(),
+                                            onValueChange = { onUpdateSettings(settings.copy(novelDividerWidthPercent = it.toInt())) },
+                                            valueRange = 10f..100f,
+                                            steps = 17
+                                        )
+
+                                        // Thickness dp
+                                        Text(
+                                            text = if (isEn) "Line thickness: ${settings.novelDividerThicknessDp} dp" else "Толщина полосы: ${settings.novelDividerThicknessDp} dp",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                        Slider(
+                                            value = settings.novelDividerThicknessDp.toFloat(),
+                                            onValueChange = { onUpdateSettings(settings.copy(novelDividerThicknessDp = it.toInt())) },
+                                            valueRange = 1f..5f,
+                                            steps = 3
+                                        )
+
+                                        // Alpha %
+                                        Text(
+                                            text = if (isEn) "Opacity: ${(settings.novelDividerAlpha * 100).toInt()}%" else "Прозрачность: ${(settings.novelDividerAlpha * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                        Slider(
+                                            value = settings.novelDividerAlpha,
+                                            onValueChange = { onUpdateSettings(settings.copy(novelDividerAlpha = it)) },
+                                            valueRange = 0.1f..1.0f
+                                        )
+
+                                        // Color Presets
+                                        Text(if (isEn) "Divider color" else "Цвет полосочки", style = MaterialTheme.typography.labelMedium)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        val colorPresets = if (isEn) listOf(
+                                            "#FFFFFF" to "White",
+                                            "#D0BCFF" to "Accent",
+                                            "#FFD54F" to "Gold",
+                                            "#B0BEC5" to "Gray",
+                                            "#80CBC4" to "Turquoise",
+                                            "#F48FB1" to "Pink"
+                                        ) else listOf(
+                                            "#FFFFFF" to "Белый",
+                                            "#D0BCFF" to "Акцент",
+                                            "#FFD54F" to "Золотой",
+                                            "#B0BEC5" to "Серый",
+                                            "#80CBC4" to "Бирюза",
+                                            "#F48FB1" to "Розовый"
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            items(colorPresets.size) { idx ->
+                                                val (hex, name) = colorPresets[idx]
+                                                val isSelected = settings.novelDividerColorHex.equals(hex, ignoreCase = true)
+                                                FilterChip(
+                                                    selected = isSelected,
+                                                    onClick = { onUpdateSettings(settings.copy(novelDividerColorHex = hex)) },
+                                                    label = { Text(name, fontSize = 11.sp) },
+                                                    shape = RoundedCornerShape(6.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        // Live Mini-Preview of Divider
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(Color.Black.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                                                .padding(vertical = 12.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            val parsedColor = try {
+                                                Color(android.graphics.Color.parseColor(settings.novelDividerColorHex))
+                                            } catch (_: Exception) { Color.White }
+
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(settings.novelDividerWidthPercent / 100f)
+                                                    .height(settings.novelDividerThicknessDp.dp)
+                                                    .background(
+                                                        color = parsedColor.copy(alpha = settings.novelDividerAlpha),
+                                                        shape = RoundedCornerShape(2.dp)
+                                                    )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+
+                        item {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                        }
+
+                        item {
+                            Text(if (isEn) "Chat Scroll Animation" else "Анимация прокрутки чата", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(if (isEn) "Auto-scroll effect and animation to new messages" else "Эффект авто-прокрутки и перемещения к новым сообщениям", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            val scrollAnimations = listOf(
+                                "spring" to (if (isEn) "🌸 Smooth Spring (Recommended)" else "🌸 Плавная пружина (Spring / Рекомендуется)"),
+                                "bounce" to (if (isEn) "Bouncy Spring" else "Упругий отскок"),
+                                "cinematic" to (if (isEn) "🎬 Cinematic Glide" else "🎬 Кинематографичная (Cinematic glide)"),
+                                "instant" to (if (isEn) "🚀 Instant (No Animation)" else "🚀 Без анимации (Мгновенный переход)")
+                            )
+
+                            scrollAnimations.forEach { (key, label) ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (settings.chatScrollAnimation == key) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (settings.chatScrollAnimation == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 3.dp)
+                                        .clickable { onUpdateSettings(settings.copy(chatScrollAnimation = key)) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(
+                                            selected = settings.chatScrollAnimation == key,
+                                            onClick = { onUpdateSettings(settings.copy(chatScrollAnimation = key)) }
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Режим отображения отношений: Доска отношений (БЕТА) или классическая Таблица отношений
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Hub,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = if (isEn) "Relationship View Mode in History" else "Отображение отношений в истории",
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.primary
+                                        ) {
+                                            Text(
+                                                text = "BETA",
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = if (isEn) "Choose between interactive Relationship Board and classic Relationship Table." else "Выберите между новой интерактивной «Доской отношений» (по умолчанию) и классической «Таблицей отношений».",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        val isBoardSelected = settings.relationshipViewMode != "table"
+                                        FilterChip(
+                                            selected = isBoardSelected,
+                                            onClick = { onUpdateSettings(settings.copy(relationshipViewMode = "board")) },
+                                            label = { Text(if (isEn) "Relationship Board" else "Доска отношений", fontSize = 12.sp) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        FilterChip(
+                                            selected = !isBoardSelected,
+                                            onClick = { onUpdateSettings(settings.copy(relationshipViewMode = "table")) },
+                                            label = { Text(if (isEn) "Relationship Table" else "Таблица отношений", fontSize = 12.sp) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         // 1. Live Video Wallpaper (BETA) Switch
                         item(key = "section_wallpapers") {
                             Text(
-                                text = if (isEn) "🖼️ Wallpapers & Chat Background" else "🖼️ Обои и фон чата",
+                                text = if (isEn) "Wallpapers & Chat Background" else "Обои и фон чата",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -3725,10 +3862,7 @@ fun AppSettingsScreen(
                                                 Icon(Icons.Default.VideoLibrary, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 Text(if (isEn) "Live Video Wallpaper" else "Живые обои (Видеофон)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.primary) {
-                                                    Text("BETA", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
-                                                }
+
                                             }
                                             Spacer(modifier = Modifier.height(4.dp))
                                             Text(
@@ -4242,245 +4376,14 @@ fun AppSettingsScreen(
                             }
                         }
 
-                        // Halloween Pumpkin Rain Drop Height Setting with Interactive Preview
-                        item {
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(end = 8.dp)
-                                        ) {
-                                            Text(if (isNewYearActive) "❄️" else "🎃", fontSize = 20.sp)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    if (isNewYearActive) {
-                                                        if (isEn) "Snowfall Settings (New Year)" else "Настройки снегопада (Новый Год)"
-                                                    } else {
-                                                        if (isEn) "Pumpkin Rain Settings (Halloween)" else "Настройки дождя тыковок (Halloween)"
-                                                    },
-                                                    fontWeight = FontWeight.Bold,
-                                                    style = MaterialTheme.typography.bodyMedium
-                                                )
-                                                Text(
-                                                    if (isNewYearActive) {
-                                                        if (isEn) "Drop height and transparency of falling snowflakes on screen" else "Высота падения и прозрачность падающего снега на экране"
-                                                    } else {
-                                                        if (isEn) "Drop height and transparency of falling pumpkins on screen" else "Высота падения и прозрачность падающих тыковок на экране"
-                                                    },
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = MaterialTheme.colorScheme.primaryContainer
-                                            ) {
-                                                Text(
-                                                    "↕ ${(settings.pumpkinRainDropLimit * 100).toInt()}%",
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    fontSize = 11.sp
-                                                )
-                                            }
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = MaterialTheme.colorScheme.secondaryContainer
-                                            ) {
-                                                Text(
-                                                    "👁 ${(settings.pumpkinRainAlpha * 100).toInt()}%",
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    fontSize = 11.sp
-                                                )
-                                            }
-                                        }
-                                    }
 
-                                    // Interactive Mini Phone Screen Preview
-                                    Text(
-                                        if (isEn) "Interactive falling & opacity preview:" else "Интерактивный предпросмотр падения и прозрачности:",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(180.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(Color.Black.copy(alpha = 0.4f))
-                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-                                    ) {
-                                        // Miniature falling preview (paused during scroll for smooth 60fps list flinging)
-                                        if (isNewYearActive) {
-                                            SnowfallOverlay(
-                                                isActive = !isScrolling,
-                                                dropLimit = settings.pumpkinRainDropLimit,
-                                                snowAlpha = settings.pumpkinRainAlpha,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            HalloweenPumpkinRainOverlay(
-                                                isActive = !isScrolling,
-                                                onBlackPumpkinTapped = {},
-                                                dropLimit = settings.pumpkinRainDropLimit,
-                                                pumpkinAlpha = settings.pumpkinRainAlpha,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-
-                                        // Cutoff boundary line indicator
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .fillMaxHeight(settings.pumpkinRainDropLimit)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomCenter)
-                                                    .fillMaxWidth()
-                                                    .height(2.dp)
-                                                    .background(
-                                                        Brush.horizontalGradient(
-                                                            listOf(
-                                                                Color.Transparent,
-                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                                                                MaterialTheme.colorScheme.primary,
-                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                                                                Color.Transparent
-                                                            )
-                                                        )
-                                                    )
-                                            )
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomCenter)
-                                                    .offset(y = (-4).dp)
-                                            ) {
-                                                Text(
-                                                    text = if (isEn) "Despawn limit ${(settings.pumpkinRainDropLimit * 100).toInt()}% • Visibility ${(settings.pumpkinRainAlpha * 100).toInt()}%" else "Лимит исчезновения ${(settings.pumpkinRainDropLimit * 100).toInt()}% • Видимость ${(settings.pumpkinRainAlpha * 100).toInt()}%",
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    // Drop Height Slider
-                                    Column {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(if (isEn) "Pumpkin Drop Height" else "Высота падения тыковок", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                            Text(if (isEn) "${(settings.pumpkinRainDropLimit * 100).toInt()}% of screen" else "${(settings.pumpkinRainDropLimit * 100).toInt()}% экрана", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                        }
-                                        Slider(
-                                            value = settings.pumpkinRainDropLimit,
-                                            onValueChange = { onUpdateSettings(settings.copy(pumpkinRainDropLimit = it)) },
-                                            valueRange = 0.15f..1.0f
-                                        )
-                                    }
-
-                                    // Drop Height Presets
-                                    LazyRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        items(
-                                            listOf(
-                                                (if (isEn) "35% (Top)" else "35% (Верх)") to 0.35f,
-                                                (if (isEn) "55% (Middle)" else "55% (Середина)") to 0.55f,
-                                                (if (isEn) "70% (Above Chat)" else "70% (Над чатом)") to 0.70f,
-                                                (if (isEn) "100% (Screen)" else "100% (Экран)") to 1.0f
-                                            )
-                                        ) { (label, value) ->
-                                            val isSelected = kotlin.math.abs(settings.pumpkinRainDropLimit - value) < 0.04f
-                                            FilterChip(
-                                                selected = isSelected,
-                                                onClick = { onUpdateSettings(settings.copy(pumpkinRainDropLimit = value)) },
-                                                label = { Text(label, fontSize = 11.sp) }
-                                            )
-                                        }
-                                    }
-
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
-
-                                    // Pumpkin Opacity Slider
-                                    Column {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(if (isEn) "Pumpkin Opacity (Visibility)" else "Прозрачность тыковок (Видимость)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                            Text("${(settings.pumpkinRainAlpha * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                        }
-                                        Slider(
-                                            value = settings.pumpkinRainAlpha,
-                                            onValueChange = { onUpdateSettings(settings.copy(pumpkinRainAlpha = it)) },
-                                            valueRange = 0.10f..1.0f
-                                        )
-                                    }
-
-                                    // Pumpkin Opacity Presets
-                                    LazyRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        items(
-                                            listOf(
-                                                (if (isEn) "20% (Background)" else "20% (Фон)") to 0.20f,
-                                                (if (isEn) "45% (Standard)" else "45% (Стандарт)") to 0.45f,
-                                                (if (isEn) "75% (Bright)" else "75% (Ярко)") to 0.75f,
-                                                (if (isEn) "100% (Max)" else "100% (Макс)") to 1.0f
-                                            )
-                                        ) { (label, value) ->
-                                            val isSelected = kotlin.math.abs(settings.pumpkinRainAlpha - value) < 0.04f
-                                            FilterChip(
-                                                selected = isSelected,
-                                                onClick = { onUpdateSettings(settings.copy(pumpkinRainAlpha = value)) },
-                                                label = { Text(label, fontSize = 11.sp) }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
                 }
 
-                // AI & Memory Section (ИИ & Модели)
+                // 3. ИИ и Провайдеры (Провайдеры, порог безопасности Gemini, NSFW 18+, Голосовые)
                 if (activeCategorySection == null || activeCategorySection == 3) {
                         item(key = "section_ai_models") {
                             Text(
-                                text = if (isEn) "🤖 AI & Models" else "🤖 ИИ & Модели",
+                                text = if (isEn) "AI & Providers" else "ИИ и Провайдеры",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -4612,9 +4515,70 @@ fun AppSettingsScreen(
                                 }
                             }
                         }
+
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(if (isEn) "Global NSFW 18+" else "Глобальный NSFW 18+", fontWeight = FontWeight.Bold)
+                                    Text(if (isEn) "Automatically enable 18+ for mature characters" else "Автоматически включать 18+ для взрослых персонажей", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Switch(
+                                    checked = settings.globalDefaultNsfw,
+                                    onCheckedChange = { onUpdateSettings(settings.copy(globalDefaultNsfw = it)) }
+                                )
+                            }
+                        }
+
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                                modifier = Modifier
+                                    .studioElement("settings_tts_card")
+                                    .fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.Mic,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(if (isEn) "Voice Messages" else "Голосовые сообщения", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            if (isEn) "Record voice messages with speech recognition. Bot receives transcript and voice player is active in chat" else "Запись голосовых реплик с распознаванием речи. Бот получает распознанный текст, а вам доступен плеер записи в чате",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Switch(
+                                        checked = settings.voiceMessagesEnabled,
+                                        onCheckedChange = { onUpdateSettings(settings.copy(voiceMessagesEnabled = it)) }
+                                    )
+                                }
+                            }
+                        }
+
                 }
 
-                // 4. Поведение и генерация (Behavior & Tokens)
+                // 4. Поведение и Память (Промпт, Контекст, Генерация, #VERITY)
                 if (activeCategorySection == null || activeCategorySection == 4) {
                         // Custom Global System Prompt
                         item {
@@ -4815,7 +4779,7 @@ fun AppSettingsScreen(
 
                         item(key = "section_behavior") {
                             Text(
-                                text = if (isEn) "⚡ Behavior" else "⚡ Поведение",
+                                text = if (isEn) "Behavior & Memory" else "Поведение и Память",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -4960,13 +4924,13 @@ fun AppSettingsScreen(
                                         FilterChip(
                                             selected = settings.botTextAppearanceMode == "typing",
                                             onClick = { onUpdateSettings(settings.copy(botTextAppearanceMode = "typing")) },
-                                            label = { Text(if (isEn) "⌨️ Typing" else "⌨️ Печатание", fontSize = 12.sp) },
+                                            label = { Text(if (isEn) "Typing" else "Печатание", fontSize = 12.sp) },
                                             modifier = Modifier.weight(1f)
                                         )
                                         FilterChip(
                                             selected = settings.botTextAppearanceMode == "instant",
                                             onClick = { onUpdateSettings(settings.copy(botTextAppearanceMode = "instant")) },
-                                            label = { Text(if (isEn) "⚡ Instant" else "⚡ Мгновенно", fontSize = 12.sp) },
+                                            label = { Text(if (isEn) "Instant" else "Мгновенно", fontSize = 12.sp) },
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -5156,134 +5120,6 @@ fun AppSettingsScreen(
                             }
                         }
 
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(if (isEn) "Global NSFW 18+" else "Глобальный NSFW 18+", fontWeight = FontWeight.Bold)
-                                    Text(if (isEn) "Automatically enable 18+ for mature characters" else "Автоматически включать 18+ для взрослых персонажей", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Switch(
-                                    checked = settings.globalDefaultNsfw,
-                                    onCheckedChange = { onUpdateSettings(settings.copy(globalDefaultNsfw = it)) }
-                                )
-                            }
-                        }
-
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                                modifier = Modifier
-                                    .studioElement("settings_tts_card")
-                                    .fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = Icons.Default.Mic,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(if (isEn) "Voice Messages" else "Голосовые сообщения", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            if (isEn) "Record voice messages with speech recognition. Bot receives transcript and voice player is active in chat" else "Запись голосовых реплик с распознаванием речи. Бот получает распознанный текст, а вам доступен плеер записи в чате",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Switch(
-                                        checked = settings.voiceMessagesEnabled,
-                                        onCheckedChange = { onUpdateSettings(settings.copy(voiceMessagesEnabled = it)) }
-                                    )
-                                }
-                            }
-                        }
-
-                        // Режим отображения отношений: Доска отношений (БЕТА) или классическая Таблица отношений
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Hub,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = if (isEn) "Relationship View Mode in History" else "Отображение отношений в истории",
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = MaterialTheme.colorScheme.primary
-                                        ) {
-                                            Text(
-                                                text = "BETA",
-                                                color = MaterialTheme.colorScheme.onPrimary,
-                                                fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = if (isEn) "Choose between interactive Relationship Board and classic Relationship Table." else "Выберите между новой интерактивной «Доской отношений» (по умолчанию) и классической «Таблицей отношений».",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        val isBoardSelected = settings.relationshipViewMode != "table"
-                                        FilterChip(
-                                            selected = isBoardSelected,
-                                            onClick = { onUpdateSettings(settings.copy(relationshipViewMode = "board")) },
-                                            label = { Text(if (isEn) "🕸 Relationship Board" else "🕸 Доска отношений", fontSize = 12.sp) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        FilterChip(
-                                            selected = !isBoardSelected,
-                                            onClick = { onUpdateSettings(settings.copy(relationshipViewMode = "table")) },
-                                            label = { Text(if (isEn) "📊 Relationship Table" else "📊 Таблица отношений", fontSize = 12.sp) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         // Пасхалка #VERITY (доступна для тех, кто ее ранее активировал)
                         val isVerityUnlockedNow = settings.verityUnlocked || settings.easterEggCode.trim().removePrefix("#").equals("VERITY", ignoreCase = true)
                         if (isVerityUnlockedNow) {
@@ -5309,7 +5145,7 @@ fun AppSettingsScreen(
                                         ) {
                                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                                 Text(
-                                                    text = if (isEn) "🎉 Easter Egg #VERITY Unlocked!" else "🎉 Пасхалка #VERITY открыта!",
+                                                    text = if (isEn) "#VERITY Unlocked" else "Пасхалка #VERITY открыта",
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = FontWeight.ExtraBold,
                                                     color = Color(0xFFFACC15)
@@ -5329,7 +5165,7 @@ fun AppSettingsScreen(
                                                 shape = RoundedCornerShape(10.dp),
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                                             ) {
-                                                Text(if (isEn) "😊 Play" else "😊 Играть", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                                                Text(if (isEn) "Play" else "Играть", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                                             }
                                         }
 
@@ -5369,13 +5205,125 @@ fun AppSettingsScreen(
                                 }
                             }
                         }
+
                 }
 
-                // 5. О приложении & Резервные копии (System)
+                // 5. Плагины (Плагины и моды Lua + Motion Blur)
                 if (activeCategorySection == null || activeCategorySection == 5) {
+                    item(key = "section_plugins_entry") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(
+                                                text = if (isFemboy) "🔌 Плагинчики и Моды (uwu)" else if (isEn) "Plugins & Extensions" else "Плагины и Расширения",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = if (isEn) "Manage motion blur, import .uplugin scripts and test Lua code" else "Управление Motion Blur, импорт скриптов .uplugin и исполнение Lua-кода",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                    onClick = onOpenPlugins,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                            Icon(Icons.Default.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column {
+                                                Text(
+                                                    text = if (isEn) "Open Lua Plugin Manager" else "Открыть менеджер плагинов (Lua)",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = if (isEn) "Manage mods, inspect logs, test scripts in IDE" else "Управление модами, оверлеи, слэш-команды и IDE",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                // Motion Blur Switch
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                        Text("Motion Blur", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            if (isEn) "Applies dynamic motion blur during rapid list scrolling" else "Динамическое размытие элементов при быстром скролле",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    Switch(
+                                        checked = settings.pluginMotionBlurEnabled,
+                                        onCheckedChange = { onUpdateSettings(settings.copy(pluginMotionBlurEnabled = it)) }
+                                    )
+                                }
+
+                                if (settings.pluginMotionBlurEnabled) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(if (isEn) "Blur Intensity" else "Сила размытия (Blur)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                        Text("${settings.pluginMotionBlurIntensity.toInt()} dp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                    }
+                                    Slider(
+                                        value = settings.pluginMotionBlurIntensity,
+                                        onValueChange = { onUpdateSettings(settings.copy(pluginMotionBlurIntensity = it)) },
+                                        valueRange = 2f..30f
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 6. О приложении (Логотип, версия, обновления, Telegram, Особенности)
+                if (activeCategorySection == null || activeCategorySection == 6) {
                         item(key = "section_system") {
                             Text(
-                                text = if (isEn) "🛠️ System" else "🛠️ Система",
+                                text = if (isEn) "About & Updates" else "О приложении",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -5521,19 +5469,6 @@ fun AppSettingsScreen(
                             }
                         }
 
-                        item {
-                            Button(
-                                onClick = onOpenBackup,
-                                modifier = Modifier
-                                    .studioElement("settings_backup_card")
-                                    .fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Default.Backup, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (isEn) "Backups & ZIP Export" else "Резервные копии и экспорт ZIP")
-                            }
-                        }
 
                         if (settings.developerSettingsUnlocked) {
                             item {
@@ -5618,174 +5553,491 @@ fun AppSettingsScreen(
                             }
                         }
 
-                        // Features List
                         item {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                                modifier = Modifier.fillMaxWidth()
+                            OutlinedButton(
+                                onClick = { showFeaturesDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(if (isEn) "Application Features:" else "Особенности приложения:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    
-                                    val features = if (isEn) listOf(
-                                        " Open access to OpenRouter, Polza.ai, Groq, and any compatible endpoints",
-                                        "Full support for 18+ roleplay without topic restrictions",
-                                        "User Personas: choose your identity for each dialogue",
-                                        "Built-in autonomous Untitled Assistant for help and debugging",
-                                        "Dialogue branching and alternative story paths",
-                                        "Custom wallpapers, parallax effect and color themes",
-                                        "Full backup and character export to JSON"
-                                    ) else listOf(
-                                        "Открытый доступ к OpenRouter, Polza.ai, Groq и любым совместимым эндпоинтам",
-                                        "Полное отсутствие ограничений тем",
-                                        "Персоны пользователя: выбирайте от чьего лица ведете диалог",
-                                        "Автономный встроенный Untitled Ассистент для помощи и отладки",
-                                        "Ветвление диалогов и возможность альтернативных сюжетов",
-                                        "Большая кастомизация",
-                                        "Полное резервное копирование"
-                                    )
-
-                                    features.forEach { feat ->
-                                        Text(
-                                            text = feat,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
+                                Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(if (isEn) "Application Features" else "Особенности приложения")
                             }
                         }
+
                 }
+            }
+        }
+        }
 
-                // 6. Плагины и Расширения (Plugins & Lua Extensions)
-                if (activeCategorySection == null || activeCategorySection == 6) {
-                    item(key = "section_plugins_entry") {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column {
-                                            Text(
-                                                text = if (isFemboy) "🔌 Плагинчики и Моды (uwu)" else if (isEn) "Plugins & Extensions" else "Плагины и Расширения",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(
-                                                text = if (isEn) "Manage motion blur, import .uplugin scripts and test Lua code" else "Управление Motion Blur, импорт скриптов .uplugin и исполнение Lua-кода",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(14.dp))
-
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                                    onClick = onOpenPlugins,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                            Icon(Icons.Default.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column {
-                                                Text(
-                                                    text = if (isEn) "Open Lua Plugin Manager" else "Открыть менеджер плагинов (Lua)",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                                Text(
-                                                    text = if (isEn) "Manage mods, inspect logs, test scripts in IDE" else "Управление модами, оверлеи, слэш-команды и IDE",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(14.dp))
-
-                                // Motion Blur Switch
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                        Text("Motion Blur", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            if (isEn) "Applies dynamic motion blur during rapid list scrolling" else "Динамическое размытие элементов при быстром скролле",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-
-                                    Switch(
-                                        checked = settings.pluginMotionBlurEnabled,
-                                        onCheckedChange = { onUpdateSettings(settings.copy(pluginMotionBlurEnabled = it)) }
-                                    )
-                                }
-
-                                if (settings.pluginMotionBlurEnabled) {
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(if (isEn) "Blur Intensity" else "Сила размытия (Blur)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                                        Text("${settings.pluginMotionBlurIntensity.toInt()} dp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                    }
-                                    Slider(
-                                        value = settings.pluginMotionBlurIntensity,
-                                        onValueChange = { onUpdateSettings(settings.copy(pluginMotionBlurIntensity = it)) },
-                                        valueRange = 2f..30f
-                                    )
-                                }
+        // Floating iOS-style Header
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .onGloballyPositioned { headerHeightPx = it.size.height }
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            screenBg.copy(alpha = 0.94f),
+                            screenBg.copy(alpha = 0.74f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(
+                    top = statusBarTop + 10.dp,
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = 12.dp
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .studioElement("settings_top_bar")
+                    .fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(cardBg.copy(alpha = 0.9f))
+                        .border(1.dp, hairlineBorder, CircleShape)
+                        .clickable {
+                            if (isVaultHub && vaultHubSection != null) {
+                                vaultHubSection = null
+                            } else {
+                                onBack()
                             }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBackIos,
+                        contentDescription = if (isEn) "Back" else "Назад",
+                        tint = primaryLabel,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .offset(x = 2.dp)
+                    )
+                }
+                Text(
+                    text = if (isVaultHub && vaultHubSection != null) {
+                        when (vaultHubSection) {
+                            0 -> if (isEn) "Data" else "Данные"
+                            1 -> if (isEn) "Appearance" else "Оформление"
+                            2 -> if (isEn) "Chats" else "Чаты"
+                            3 -> if (isEn) "AI & Providers" else "ИИ и провайдеры"
+                            4 -> if (isEn) "Behavior" else "Поведение"
+                            5 -> if (isEn) "Plugins" else "Плагины"
+                            6 -> if (isEn) "About" else "О приложении"
+                            else -> if (isEn) "Settings" else "Настройки"
+                        }
+                    } else {
+                        if (isEn) "Settings" else "Настройки"
+                    },
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = primaryLabel,
+                    letterSpacing = (-0.5).sp
+                )
+            }
+        }
+        } // end layerBackdrop content Box
+
+        // Glass iOS Overlays for Settings Popups
+        if (showCustomHexDialog) {
+            var hexInput by remember {
+                mutableStateOf(String.format("#%06X", 0xFFFFFF and settings.accentColorLong.toInt()))
+            }
+            var parseError by remember { mutableStateOf(false) }
+            val parsedColor: Color? = remember(hexInput) {
+                try {
+                    val clean = hexInput.trim().removePrefix("#")
+                    if (clean.length == 6) {
+                        val colorInt = clean.toLong(16)
+                        parseError = false
+                        Color(0xFF000000 or colorInt)
+                    } else {
+                        parseError = true
+                        null
+                    }
+                } catch (_: Exception) {
+                    parseError = true
+                    null
+                }
+            }
+            SettingsGlassOverlay(
+                title = if (isEn) "Custom HEX Color" else "Свой HEX-цвет",
+                settings = settings,
+                backdrop = settingsDialogBackdrop,
+                isLight = isLight,
+                cardBg = cardBg,
+                elevatedBg = elevatedBg,
+                hairlineBorder = hairlineBorder,
+                primaryLabel = primaryLabel,
+                secondaryLabel = secondaryLabel,
+                onDismiss = { showCustomHexDialog = false }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = hexInput,
+                        onValueChange = { hexInput = it },
+                        label = { Text(if (isEn) "HEX code" else "HEX-код") },
+                        placeholder = { Text("#7C3AED") },
+                        singleLine = true,
+                        isError = parseError,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(if (isEn) "Preview" else "Предпросмотр", style = MaterialTheme.typography.bodyMedium, color = secondaryLabel)
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(parsedColor ?: Color.Gray)
+                                .border(1.dp, hairlineBorder, CircleShape)
+                        )
+                    }
+                    if (parseError) {
+                        Text(if (isEn) "Enter a valid 6-digit HEX (e.g. #9333EA)" else "Введи корректный 6-значный HEX (#9333EA)", color = cs.error, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showCustomHexDialog = false },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, hairlineBorder),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEn) "Cancel" else "Отмена", color = primaryLabel)
+                        }
+                        Button(
+                            onClick = {
+                                val clean = hexInput.trim().removePrefix("#")
+                                try {
+                                    val colorLong = 0xFF000000L or clean.toLong(16)
+                                    onUpdateSettings(settings.copy(accentColorLong = colorLong))
+                                    showCustomHexDialog = false
+                                } catch (_: Exception) {}
+                            },
+                            enabled = !parseError && parsedColor != null,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = accentFill, contentColor = onAccentFill),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEn) "Apply" else "Применить", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
+            }
+        }
 
-                // 7. Аккаунт (Account)
-                if (!ultraLazyCategoryMode || (isVaultHub && vaultHubSection == 7) || (!isVaultHub && selectedCategoryTab == 7)) {
-                    item(key = "section_account") {
-                        AccountSettingsSection(
-                            settings = settings,
-                            onUpdateSettings = onUpdateSettings,
-                            isEn = isEn,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                        )
+        if (showDefaultPromptDialog) {
+            val defaultTemplate = remember {
+                com.example.ai.engine.RoleplayPromptBuilder.getDefaultSystemPromptTemplate("{{char}}")
+            }
+            SettingsGlassOverlay(
+                title = if (isEn) "Default System Prompt" else "Стандартный промпт",
+                settings = settings,
+                backdrop = settingsDialogBackdrop,
+                isLight = isLight,
+                cardBg = cardBg,
+                elevatedBg = elevatedBg,
+                hairlineBorder = hairlineBorder,
+                primaryLabel = primaryLabel,
+                secondaryLabel = secondaryLabel,
+                onDismiss = { showDefaultPromptDialog = false }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = if (isEn) "Used when custom prompt is empty. {{char}} and {{user}} are replaced automatically." else "Используется, когда свой промпт пуст. {{char}} и {{user}} подставляются автоматически.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondaryLabel
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp, max = 320.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = elevatedBg,
+                        border = BorderStroke(1.dp, hairlineBorder)
+                    ) {
+                        SelectionContainer {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(12.dp)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                Text(
+                                    text = defaultTemplate,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp
+                                    ),
+                                    color = primaryLabel
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val clip = ClipData.newPlainText("Default System Prompt", defaultTemplate)
+                                clipboard.setPrimaryClip(clip)
+                                Toast.makeText(context, if (isEn) "Copied" else "Скопировано", Toast.LENGTH_SHORT).show()
+                            },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, hairlineBorder),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEn) "Copy" else "Копировать", color = primaryLabel)
+                        }
+                        Button(
+                            onClick = {
+                                onUpdateSettings(settings.copy(customSystemPrompt = defaultTemplate))
+                                showDefaultPromptDialog = false
+                                Toast.makeText(context, if (isEn) "Inserted" else "Вставлено в поле", Toast.LENGTH_SHORT).show()
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = accentFill, contentColor = onAccentFill),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEn) "Use" else "Вставить", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showDownloadPromptConfirmDialog) {
+            SettingsGlassOverlay(
+                title = if (isEn) "Download System Prompt?" else "Скачать системный промпт?",
+                settings = settings,
+                backdrop = settingsDialogBackdrop,
+                isLight = isLight,
+                cardBg = cardBg,
+                elevatedBg = elevatedBg,
+                hairlineBorder = hairlineBorder,
+                primaryLabel = primaryLabel,
+                secondaryLabel = secondaryLabel,
+                onDismiss = { showDownloadPromptConfirmDialog = false }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = if (isEn) "Current custom prompt will be replaced with the latest prompt from GitHub." else "Текущий системный промпт будет заменён на актуальный из репозитория GitHub.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondaryLabel
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showDownloadPromptConfirmDialog = false },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, hairlineBorder),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEn) "Cancel" else "Отмена", color = primaryLabel)
+                        }
+                        Button(
+                            onClick = {
+                                showDownloadPromptConfirmDialog = false
+                                isDownloadingPrompt = true
+                                coroutineScope.launch {
+                                    val result = com.example.util.SystemPromptManager.fetchRemoteSystemPrompt()
+                                    isDownloadingPrompt = false
+                                    if (result.isSuccess) {
+                                        val remote = result.getOrNull()
+                                        if (remote != null && remote.prompt.isNotBlank()) {
+                                            onUpdateSettings(
+                                                settings.copy(
+                                                    customSystemPrompt = remote.prompt,
+                                                    systemPromptVersion = remote.version,
+                                                    downloadedSystemPrompt = remote.prompt,
+                                                    isSystemPromptUserModified = false,
+                                                    isSystemPromptFirstLaunchDone = true
+                                                )
+                                            )
+                                            Toast.makeText(context, "Промпт (v${remote.version}) установлен", Toast.LENGTH_LONG).show()
+                                        } else {
+                                            Toast.makeText(context, "Не удалось разобрать промпт", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } else {
+                                        Toast.makeText(context, "Ошибка: ${result.exceptionOrNull()?.localizedMessage ?: "Нет сети"}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = Color.White),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEn) "Replace" else "Заменить", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showFeaturesDialog) {
+            SettingsGlassOverlay(
+                title = if (isEn) "Application Features" else "Особенности приложения",
+                settings = settings,
+                backdrop = settingsDialogBackdrop,
+                isLight = isLight,
+                cardBg = cardBg,
+                elevatedBg = elevatedBg,
+                hairlineBorder = hairlineBorder,
+                primaryLabel = primaryLabel,
+                secondaryLabel = secondaryLabel,
+                onDismiss = { showFeaturesDialog = false }
+            ) {
+                val features = if (isEn) listOf(
+                    "Open access to OpenRouter, Polza.ai, Groq, and compatible endpoints",
+                    "Full support for roleplay without topic restrictions",
+                    "User Personas: choose your identity for each dialogue",
+                    "Built-in Untitled Assistant for help and debugging",
+                    "Dialogue branching and alternative story paths",
+                    "Custom wallpapers, parallax effect and color themes",
+                    "Full backup and character export to JSON"
+                ) else listOf(
+                    "Открытый доступ к OpenRouter, Polza.ai, Groq и совместимым эндпоинтам",
+                    "Полное отсутствие ограничений тем",
+                    "Персоны пользователя: выбор от чьего лица ведётся диалог",
+                    "Встроенный Untitled Ассистент для помощи и отладки",
+                    "Ветвление диалогов и альтернативные сюжеты",
+                    "Темы, Liquid Glass и живые обои",
+                    "Полное резервное копирование в ZIP"
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    features.forEach { feat ->
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 6.dp)
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(accentFill)
+                            )
+                            Text(
+                                text = feat,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = secondaryLabel
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Button(
+                        onClick = { showFeaturesDialog = false },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = accentFill, contentColor = onAccentFill),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isEn) "Close" else "Закрыть", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
     }
+    }
 }
+
+@Composable
+private fun SettingsGlassOverlay(
+    title: String,
+    settings: UserSettings,
+    backdrop: com.kyant.backdrop.Backdrop,
+    isLight: Boolean,
+    cardBg: Color,
+    elevatedBg: Color,
+    hairlineBorder: Color,
+    primaryLabel: Color,
+    secondaryLabel: Color,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    BackHandler(onBack = onDismiss)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (isLight) 0.34f else 0.56f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        val shape = RoundedCornerShape(24.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .widthIn(max = 440.dp)
+                .liquidGlassBackdrop(
+                    userSettings = settings,
+                    shape = shape,
+                    backdrop = backdrop,
+                    fallbackColor = cardBg,
+                    fallbackBorder = BorderStroke(1.dp, hairlineBorder)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(18.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = primaryLabel,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(elevatedBg)
+                            .clickable { onDismiss() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = null,
+                            tint = secondaryLabel,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                content()
+            }
+        }
+    }
 }

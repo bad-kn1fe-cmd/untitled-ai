@@ -76,13 +76,21 @@ object RoleplayPromptBuilder {
 
         val sb = StringBuilder()
 
-        val baseTemplate = if (customTemplate.isNotBlank()) {
+        val baseTemplate = if (character.useCustomSystemPrompt) {
+            if (character.customSystemPrompt.isNotBlank()) {
+                formatText(character.customSystemPrompt, charName, userName)
+            } else {
+                ""
+            }
+        } else if (customTemplate.isNotBlank()) {
             formatText(customTemplate, charName, userName)
         } else {
             getDefaultSystemPromptTemplate(charName)
         }
-        sb.append(baseTemplate)
-        sb.append("\n\n")
+        if (baseTemplate.isNotBlank()) {
+            sb.append(baseTemplate)
+            sb.append("\n\n")
+        }
 
         if (compiledLorebook.topSection.isNotBlank()) {
             sb.append("### 📖 МИР И ЛОР (LOREBOOK — НАЧАЛО КОНТЕКСТА):\n")

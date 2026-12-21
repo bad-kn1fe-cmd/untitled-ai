@@ -499,9 +499,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val allStories: StateFlow<List<StoryEntity>> = roleplayRepository.allStories
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val allComics: StateFlow<List<ComicEntity>> = roleplayRepository.allComics
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     // Active Chat State — resolved synchronously from in-memory StateFlows for 0ms chat entry!
     private val _activeChatId = MutableStateFlow<Long?>(null)
     val activeChatId: StateFlow<Long?> = _activeChatId.asStateFlow()
@@ -671,107 +668,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setStoryArchived(storyId: Long, isArchived: Boolean) {
         viewModelScope.launch {
             roleplayRepository.setStoryArchived(storyId, isArchived)
-        }
-    }
-
-    // Comics
-    fun generateComic(
-        chatId: Long,
-        characterId: Long,
-        chapterTitle: String,
-        style: String,
-        chapterSummaryText: String? = null,
-        panelCount: Int = 4,
-        selectedImageProfileId: Long? = null,
-        civitaiModelAir: String? = null,
-        customPrompt: String = "",
-        negativePrompt: String = "",
-        onProgress: (String) -> Unit,
-        onComplete: (ComicEntity) -> Unit,
-        onError: (String) -> Unit
-    ) {
-        viewModelScope.launch {
-            try {
-                val character = roleplayRepository.getCharacterById(characterId)
-                    ?: return@launch onError("Персонаж не найден")
-                val textProfile = providerProfiles.value.find { it.isDefaultText }
-                    ?: providerProfiles.value.firstOrNull()
-                    ?: return@launch onError("Не настроен текстовый AI-провайдер")
-
-                val imageProfile = if (selectedImageProfileId != null) {
-                    providerProfiles.value.find { it.id == selectedImageProfileId }
-                } else {
-                    providerProfiles.value.find { it.isDefaultImage }
-                        ?: providerProfiles.value.find { it.isImageProvider }
-                }
-
-                val messages = roleplayRepository.getMessagesForChat(chatId).first()
-                if (messages.isEmpty() && chapterSummaryText.isNullOrBlank()) {
-                    return@launch onError("В этой главе еще нет сообщений для комикса")
-                }
-
-                onProgress("Генерация сценария и раскадровки...")
-
-                val result = AiProviderEngine.generateComicPanels(
-                    textProfile = textProfile,
-                    imageProfile = imageProfile,
-                    characterName = character.name,
-                    characterAppearance = character.appearance,
-                    messages = messages,
-                    style = style,
-                    chapterTitle = chapterTitle,
-                    civitaiModelAir = civitaiModelAir,
-                    customPromptAddition = customPrompt,
-                    customNegativePrompt = negativePrompt,
-                    chapterSummaryText = chapterSummaryText,
-                    panelCount = panelCount
-                ) { current, total, statusText ->
-                    onProgress(statusText)
-                }
-
-                if (result.isSuccess) {
-                    val panels = result.getOrThrow()
-                    val panelsJsonArray = org.json.JSONArray()
-                    var firstImg = ""
-                    for (p in panels) {
-                        if (firstImg.isBlank() && p.imageUri.isNotBlank()) {
-                            firstImg = p.imageUri
-                        }
-                        val obj = org.json.JSONObject()
-                        obj.put("panelIndex", p.panelIndex)
-                        obj.put("speakerName", p.speakerName)
-                        obj.put("dialogueText", p.dialogueText)
-                        obj.put("soundEffect", p.soundEffect)
-                        obj.put("sceneDescription", p.sceneDescription)
-                        obj.put("imagePrompt", p.imagePrompt)
-                        obj.put("imageUri", p.imageUri)
-                        panelsJsonArray.put(obj)
-                    }
-
-                    val comicEntity = ComicEntity(
-                        title = "Комикс: ${character.name} — $chapterTitle",
-                        chatId = chatId,
-                        characterId = characterId,
-                        chapterName = chapterTitle,
-                        style = style,
-                        panelsJson = panelsJsonArray.toString(),
-                        coverUri = firstImg.ifBlank { character.avatarUri },
-                        createdAt = System.currentTimeMillis()
-                    )
-                    val comicId = roleplayRepository.saveComic(comicEntity)
-                    onComplete(comicEntity.copy(id = comicId))
-                } else {
-                    onError(result.exceptionOrNull()?.message ?: "Не удалось сгенерировать комикс")
-                }
-            } catch (e: Exception) {
-                onError(e.message ?: "Ошибка генерации комикса")
-            }
-        }
-    }
-
-    fun deleteComic(comic: ComicEntity) {
-        viewModelScope.launch {
-            roleplayRepository.deleteComic(comic)
         }
     }
 

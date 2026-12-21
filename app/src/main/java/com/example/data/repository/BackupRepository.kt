@@ -166,8 +166,6 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
                 db.storyDao().getAllStoriesList()
             } else emptyList()
 
-            val comics = emptyList<com.example.data.local.entity.ComicEntity>()
-
             val manifest = BackupManifest(
                 version = 2,
                 exportedAt = System.currentTimeMillis(),
@@ -229,6 +227,8 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
                             put("initialRelationshipTitle", c.initialRelationshipTitle)
                             put("initialRelationshipPercent", c.initialRelationshipPercent)
                             put("relationshipBoardJson", c.relationshipBoardJson)
+                            put("useCustomSystemPrompt", c.useCustomSystemPrompt)
+                            put("customSystemPrompt", c.customSystemPrompt)
                             put("isAdult", c.isAdult)
                             put("isPinned", c.isPinned)
                             put("isArchived", c.isArchived)
@@ -395,23 +395,7 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
                         })
                     }
                     rootJson.put("stories", storyArray)
-
-                    // Comics Array
-                    val comicArray = JSONArray()
-                    for (cm in comics) {
-                        comicArray.put(JSONObject().apply {
-                            put("id", cm.id)
-                            put("title", cm.title)
-                            put("chatId", cm.chatId)
-                            put("characterId", cm.characterId)
-                            put("chapterName", cm.chapterName)
-                            put("style", cm.style)
-                            put("panelsJson", cm.panelsJson)
-                            put("coverUri", copyUriToZip(zipOut, cm.coverUri, "banners", processedMap))
-                            put("createdAt", cm.createdAt)
-                        })
-                    }
-                    rootJson.put("comics", comicArray)
+                    rootJson.put("comics", JSONArray())
 
                     if (options.includeSettings) {
                         val userPrefs = com.example.data.datastore.UserPreferencesRepository(context)
@@ -729,7 +713,9 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
                     customRelationship = obj.optString("customRelationship", ""),
                     initialRelationshipTitle = obj.optString("initialRelationshipTitle", ""),
                     initialRelationshipPercent = obj.optInt("initialRelationshipPercent", -1),
-                    relationshipBoardJson = obj.optString("relationshipBoardJson", "")
+                    relationshipBoardJson = obj.optString("relationshipBoardJson", ""),
+                    useCustomSystemPrompt = obj.optBoolean("useCustomSystemPrompt", false),
+                    customSystemPrompt = obj.optString("customSystemPrompt", "")
                 )
                 val newId = db.characterDao().insertCharacter(entity)
                 if (oldId != 0L) charIdMap[oldId] = newId
